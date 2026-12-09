@@ -10,7 +10,7 @@ import { YtDlpProvisionError, type YtDlpProvisioner } from '../services/ytdlp-pr
 import { ytDlpVersion } from '../services/ytdlp'
 
 /**
- * yt-dlp 的状态查询、首次下载、取消（v2.1-M1 §4.3 / §4.4）。
+ * yt-dlp 的状态查询、下载（开发期的首次下载 / 手动更新）、取消。
  *
  * 这是**第二个**入口。第一个在 `YtDlpCaptionsSource.fetch()` 里（抓字幕之前），
  * 两个共用同一个 provisioner 实例，所以连点也只下一份。
@@ -20,7 +20,7 @@ import { ytDlpVersion } from '../services/ytdlp'
  * 把它们串起来会让"点一下自检栏的按钮"顺手发起一次 YouTube 请求。
  */
 export function registerYtDlpIpc(provisioner: YtDlpProvisioner): void {
-  /** 只报现状，不联网 —— 打包用例靠它断言"第一次启动时是 missing" */
+  /** 只报现状，不联网 —— 打包用例靠它断言"第一次启动就是 ready，用的是包里那份" */
   ipcMain.handle('ytdlp:status', async (): Promise<YtDlpStatus> => {
     const status = provisioner.status()
     if (status.state !== 'ready' || !status.path) return status

@@ -67,9 +67,11 @@ await check('required', 'better-sqlite3 (原生模块 ABI)', () => {
 })
 
 await check('required', 'yt-dlp 二进制', async () => {
-  const bin = join(ROOT, 'resources', 'bin', 'yt-dlp')
-  if (!existsSync(bin)) throw new Error('缺 resources/bin/yt-dlp，跑 npm run fetch:ytdlp')
-  const { stdout } = await execFileAsync(bin, ['--version'], { timeout: 20_000 })
+  // 文件夹版：随包分发的就是这一份（见 scripts/fetch-ytdlp.mjs）
+  const bin = join(ROOT, 'resources', 'bin', 'yt-dlp_macos', 'yt-dlp_macos')
+  if (!existsSync(bin)) throw new Error('缺 resources/bin/yt-dlp_macos，跑 npm run fetch:ytdlp')
+  // 刚解出来的第一次运行要被系统扫一遍，实测最长 24 秒
+  const { stdout } = await execFileAsync(bin, ['--version'], { timeout: 120_000 })
   return stdout.trim()
 })
 

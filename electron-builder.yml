@@ -143,7 +143,7 @@ electronLanguages:
   - en
 
 # ─────────────────────────────────────────────────────────────────────
-# extraResources：**只有词典**（v2.1-M2，TDD §5.2）。
+# extraResources：词典（v2.1-M2，TDD §5.2）+ yt-dlp（v2.1.1）。
 #
 # `dict.db` 必须落在 asar **外面**的真实路径上：better-sqlite3 打开的是文件，
 # 不走 Electron 那层 asar 虚拟文件系统。放进 asar 的表现是打包版一开词典就报
@@ -157,26 +157,51 @@ extraResources:
       # 只要这两个。`**` 会把将来扔进这个目录的任何东西一起打进包
       - dict.db
       - dict.meta.json
+  # ───────────────────────────────────────────────────────────────────
+  # yt-dlp **重新打进包里**（v2.1.1）。这是推翻 v2.1-M1（TDD §4.6）的决定，
+  # 所以把两边的理由都留在这儿。
+  #
+  # v2.1 把它拿掉、改成第一次抓字幕时下到 `userData/bin`，理由是：
+  # "抓 YouTube 字幕本来就要联网，带一份换不来任何离线能力，却是体积目标里最大的一块。"
+  # 这句话本身没错——带着它确实**换不来离线能力**。它漏算的是另外两件事：
+  #
+  #   1. **第一次使用要等**。全新安装后第一次贴链接 = 下载 54MB + 新文件首次运行，
+  #      实测合计约 34 秒。这是新用户对这个应用的第一印象。
+  #   2. **"要联网"不等于"连得上 GitHub"**。抓字幕连的是 YouTube，下载 yt-dlp 连的是
+  #      GitHub 的发布页，两者的可达性是两回事；后者不通时应用的核心功能第一步就走不下去，
+  #      而用户能看 YouTube，想不到是哪儿的问题。
+  #
+  # 打进包之后，首次使用不依赖下载，只剩"首次运行被系统扫一遍"的预热（7～24 秒，
+  # 启动时在后台做，见 prewarmYtDlp）。
+  #
+  # **下载逻辑没有删**，换了用途：yt-dlp 发版很勤，YouTube 一改版旧版就抓不到字幕，
+  # 所以应用最多每 7 天在后台问一次有没有新版，有就下到 `userData/bin`，之后用两份里
+  # tag 新的那个（electron/main/services/ytdlp.ts 的候选顺序、ytdlp-provision.ts 的
+  # checkForUpdate）。包里这份是"保底能用"，不是"永远用它"。
+  #
+  # 代价：
+  #   · **体积 +约 129 MB**（访达口径）。带的是文件夹版（onedir，`yt-dlp_macos.zip`
+  #     解开），不是 v2 那个 37MB 的单文件版：单文件版每次启动都要重新解包，
+  #     实测每次 6～22 秒，文件夹版首次之后每次 0.4 秒（见 ytdlp.ts 开头）。
+  #     PRD §9.4 的 350MB 预算因此守不住，tests/packaged/slimming.spec.ts 的预算跟着改了。
+  #   · **许可证**：yt-dlp 自己是 Unlicense，但它发布的这种 PyInstaller 打包的可执行文件
+  #     按上游 README 是 **GPLv3+** 的合并作品。随包分发它需要的声明在
+  #     THIRD_PARTY_NOTICES.md 的 yt-dlp 一节。
+  #
+  # `resources/bin` 不进版本库，靠 `npm run fetch:ytdlp` 取（发版前重跑一次，带上当时
+  # 最新的）。**它不在时这里不会报错**，会照常打出一个没带 yt-dlp 的包——
+  # 所以下面有个 beforePack 钩子拦着。
+  #
+  # ⚠️ 不要给这段加 filter：`_internal/` 里是 Python 运行时和一堆 .so / .dylib，
+  # 少一个都可能跑不起来，而且少的是哪个只有某些视频才会撞上。旁边的 `.tag`
+  # （版本号）也要带上，应用靠它和后来下载的那份比新旧。
+  # tests/packaged/slimming.spec.ts 的「yt-dlp 在包里且能运行」盯着：
+  # 可执行位还在、`.tag` 在、真的跑得出版本号、应用一启动用的就是这一份。
+  - from: resources/bin/yt-dlp_macos
+    to: bin/yt-dlp_macos
 
-# ⚠️ **`resources/bin` 那段 extraResources 是删掉了的，别看到上面这段就加回来**
-# （v2.1-M1，TDD §4.6）。
-#
-# v2 在这里把 `resources/bin`（一份 37MB 的 yt-dlp）打进包，主进程用
-# `process.resourcesPath` 解析。v2.1 整条删掉，改成第一次抓字幕时下到
-# `userData/bin`。
-#
-# 两者的区别不是大小，是**离线能不能用**：抓字幕本来就要联网，带一份种子
-# 换不来任何离线能力；而查词典**完全不联网**，不随包带就真的没有词典。
-#
-# 理由：**抓 YouTube 字幕本来就要联网**，留一份种子换不来任何离线能力——
-# 它只能让"要联网的那件事"在没网时失败得早一点。真正需要离线可用的是
-# 回播已缓存的视频，而那条路完全不碰 yt-dlp。于是这 37MB 买到的是零收益，
-# 却是 350MB 目标里最大的一块。
-#
-# 删了它之后 `resolveYtDlpPath` 的候选里也没有 `resourcesPath/bin` 了
-# （见 electron/main/services/ytdlp.ts）。开发期仍走 `cwd()/resources/bin`。
-# tests/packaged/slimming.spec.ts 的第 4 刀盯着"它真的不在包里"——
-# 那条用例查的是 `Contents/Resources/bin`，和上面的 `Resources/dict` 互不相干。
+# 打包前确认上面那个目录真的在，不在就报错并说明怎么办（见脚本里的注释）
+beforePack: scripts/check-ytdlp-bundle.mjs
 
 # 原生模块。better-sqlite3 v13 用的是 node-addon-api（NAPI_VERSION=10），
 # ABI 跨 Node 和 Electron 通用，不需要真的重编译——@electron/rebuild 跑一遍
@@ -214,6 +239,24 @@ mac:
   #
   # identity: '-' 就是 codesign 的 ad-hoc 身份，整个 bundle 重新封一遍。
   identity: '-'
+  # ───────────────────────────────────────────────────────────────────
+  # 包里那份 yt-dlp **不逐个重签**，原样带上（v2.1.1）。
+  #
+  # electron-builder 签名时会把 bundle 里每个 Mach-O 都单独重签一遍。yt-dlp 的文件夹版
+  # 过不了这一步：上游的 zip 里 `_internal/Python.framework` 不是合法的 framework 结构
+  # （`Versions/Current`、顶层的 `Python` 本该是符号链接，zip 里是三份实体拷贝），
+  # codesign 报 "bundle format is ambiguous (could be app or framework)"，整个打包失败。
+  #
+  # 也不需要重签：上游每个二进制自带 ad-hoc 签名，Apple 芯片上照常运行；
+  # 它们在 Contents/Resources 下面，外层 .app 的签名照样把这些文件逐个封进
+  # CodeResources（改一个字节 `codesign --verify` 就红）。
+  # 不动它还有一个好处：包里这份和上游发布的**逐字节相同**，出处对得上。
+  #
+  # ⚠️ 将来要做公证（Developer ID + hardened runtime）时这条得重新想：公证要求
+  # bundle 里所有可执行代码都由同一个身份签名，届时要先把 Python.framework 理成
+  # 合法结构再签。tests/packaged/slimming.spec.ts 盯着"打包后真的跑得起来"。
+  signIgnore:
+    - /Contents/Resources/bin/yt-dlp_macos/
   # 强化运行时要配套公证才有意义；ad-hoc 签名下开着它只会挡住自己
   # （库校验会拒绝加载没被同一证书签过的 .node）。
   hardenedRuntime: false

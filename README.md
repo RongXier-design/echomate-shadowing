@@ -34,7 +34,7 @@ EchoMate 是一个用 YouTube 视频练英语「影子跟读」（shadowing）�
   - 怎么查：点屏幕左上角的苹果菜单 →「关于本机」，看「芯片」那一行：写着 Apple M1 / M2 / M3 / M4 之类就可以；如果是「处理器」一行写着 Intel，就用不了。
 - 开发和测试都在 macOS 26 上进行，更早的系统版本没有验证过。
 - 界面是中文。
-- 第一次加载视频需要联网（会自动下载约 37 MB 的 yt-dlp，见下文）。
+- 加载新视频需要联网（视频和字幕都来自 YouTube）。抓字幕用的 yt-dlp 已经在安装包里，不用另外下载（见下文）。
 
 ## 安装
 
@@ -72,20 +72,22 @@ EchoMate 没有 Apple 开发者证书（是 ad-hoc 签名），所以第一次�
 - **不填 API key 也能用**：离线词典查词、跟读、录音、生词本、复习、打卡都不需要 key；只有 AI 解词和自动字幕补标点要 key（见「API key 与费用」）。
 - **数据只存在本机**：只有 AI 解词、自动字幕补标点时，才会把相关文本发给你自己配置的 AI 服务商（见「隐私」）。
 
-### 第一次加载视频：自动下载 yt-dlp
+### 字幕工具 yt-dlp：安装包自带，后台自动更新
 
-抓 YouTube 字幕用的是开源工具 [yt-dlp](https://github.com/yt-dlp/yt-dlp)。它**不打进安装包**，第一次加载视频时会自动从 yt-dlp 的 GitHub 发布页下载（约 37 MB，需要联网），顶部会显示进度，下载完会校验完整性。
+抓 YouTube 字幕用的是开源工具 [yt-dlp](https://github.com/yt-dlp/yt-dlp)。它**已经打在安装包里**（所以装好后的应用比 2.1.0 大了约 130 MB），装好就能用，第一次加载视频不需要先下载它。
 
-- 没网、下载失败、校验不通过时，会分别说明原因，并带一个「重试」按钮。
-- 已经缓存过的视频不受影响，离线照样能打开、回放、跟读。
-- yt-dlp 存在数据目录里，**重新安装 App 不会更新它**。
+- **装好后第一次加载视频可能要多等十几秒**：macOS 第一次运行新装的程序要检查一遍，之后每次只要零点几秒。应用启动后会在后台先把这一步做掉，所以打开应用后过一会儿再贴链接，通常感觉不到。
+- **自动更新**：YouTube 改版后旧的 yt-dlp 会抓不到字幕，所以应用**最多每 7 天**在启动后向 yt-dlp 的 GitHub 发布页问一次有没有新版；有的话在后台下载（约 54 MB），校验完整性后存到数据目录，之后就用新的。整个过程不打扰你；没网或下载失败就继续用现有的那份，下次启动再试。
+- 更新下来的那份存在数据目录里（`~/Library/Application Support/youtube-shadow-reading/bin/`），安装包里的那份不会被改动。两份里哪个版本新就用哪个，所以装新版 EchoMate 也会带来新的 yt-dlp。
+- 已经缓存过的视频不受这些影响，离线照样能打开、回放、跟读。
 
-**yt-dlp 太旧、抓不到新视频的字幕时**：目前界面上还没有更新按钮（提示里写的 `npm run fetch:ytdlp` 是给开发者用的，装好的应用里用不了）。办法是：
+**抓不到新视频的字幕、想马上更新 yt-dlp 时**：目前界面上还没有更新按钮（提示里写的 `npm run fetch:ytdlp` 是给开发者用的，装好的应用里用不了）。办法是让它不等 7 天、立刻检查一次：
 
 1. 完全退出 EchoMate（⌘Q）；
-2. 只删掉这一个文件，别的都不要动：
-   `~/Library/Application Support/youtube-shadow-reading/bin/yt-dlp`
-3. 重新打开 EchoMate，加载一个新视频，它就会重新下载最新版（需要联网）。
+2. 只删掉这一个文件（它只记着"上次什么时候检查过更新"），别的都不要动：
+   `~/Library/Application Support/youtube-shadow-reading/bin/.update-checked`
+   （没有这个文件就跳过这一步。它的名字以点开头，访达里按 ⌘⇧. 才看得见。）
+3. 联网后重新打开 EchoMate，等一两分钟让它在后台下载完，再加载视频。
 
 ## API key 与费用
 
@@ -105,7 +107,7 @@ EchoMate 本身免费，没有订阅。**AI 解词**和**自动字幕补标点**
   `~/Library/Application Support/youtube-shadow-reading/` 里。EchoMate 没有自己的服务器，不收集使用数据。
 - 会联网的地方：
   - **YouTube**：播放视频，以及用 yt-dlp 从你自己的网络抓字幕；
-  - **GitHub**：第一次加载视频时下载 yt-dlp；
+  - **GitHub**：最多每 7 天检查一次 yt-dlp 有没有新版，有新版时下载它（只是普通的下载请求，不发送你的任何数据）；
   - **你配置的 LLM 服务商**（只在配了 key 之后）：
     - 点「AI 解词」时，发送你选中的词句、它所在的那句字幕和前后各两句、视频标题、你最近收藏的 20 个词，以及设置里的「关于我」（不想发就留空）；
     - 抓到的是没有标点的自动字幕时，会把这个视频的字幕文本发过去补标点。
@@ -116,7 +118,7 @@ EchoMate 本身免费，没有订阅。**AI 解词**和**自动字幕补标点**
 - 只有 Apple 芯片（arm64）版本，没有 Intel 版，也没有 Windows / Linux 版。
 - 没有 Apple 开发者证书（ad-hoc 签名）：每次换版本都可能要放行一次、点钥匙串授权。
 - 离线词典是常用词档（60,916 个词条），很偏的词和大部分词组要靠 AI 解词。
-- 第一次加载视频需要联网下载 yt-dlp；yt-dlp 暂时没有界面上的更新入口（办法见上文）。
+- yt-dlp 会在后台自动更新，但暂时没有界面上的手动更新入口（办法见上文）。
 - 年龄限制、会员专属、需要登录的视频可能抓不到字幕。
 - 发音用系统语音，音色取决于你的 Mac 装了哪些英语语音。
 - AI 讲解由模型生成，可能有错，请自行判断。
@@ -130,7 +132,8 @@ npm install
 npm run dev:tmp      # 用临时数据目录启动开发版（带测试种子数据，不碰你的真实数据）
 npm test             # 单元测试（离线）
 npm run e2e          # 端到端测试（离线，用替身字幕，不访问 YouTube）
-npm run dist         # 打包出 dmg（在 dist/ 里）
+npm run fetch:ytdlp  # 取得随包分发的 yt-dlp（从它的 GitHub 发布页下载约 54 MB，放到 resources/bin/，不进版本库）
+npm run dist         # 打包出 dmg（在 dist/ 里）；没跑过上一步会报错并提示
 ```
 
 - 在中国大陆 `npm install` 下载 Electron 很慢的话，可以先设 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 和 `ELECTRON_CUSTOM_DIR="{{ version }}"`（花括号原样写）。
@@ -148,6 +151,7 @@ npm run dist         # 打包出 dmg（在 dist/ 里）
 
 - 本项目以 [MIT 许可证](LICENSE) 发布，Copyright (c) 2026 Xixi Yan。
 - 用到的第三方组件（Electron、React、ECDICT 离线词典、Silero VAD、onnxruntime-web、yt-dlp 等）及其许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 安装包里附带的 yt-dlp 可执行文件是一个独立的程序，**按 GPLv3 或更高版本授权**（不是 MIT），它的许可证和源码获取方式见 THIRD_PARTY_NOTICES.md 的 1.7 节。
 
 ## 致谢
 

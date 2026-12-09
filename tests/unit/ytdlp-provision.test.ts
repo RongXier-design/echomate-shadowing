@@ -1,21 +1,36 @@
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createYtDlpProvisioner,
   GithubYtDlpProvisioner,
+  prewarmYtDlp,
   SUMS_ASSET,
+  UPDATE_CHECK_INTERVAL_MS,
+  UPDATE_CHECK_STAMP,
   YTDLP_ASSET,
   YtDlpProvisionError,
 } from '../../electron/main/services/ytdlp-provision'
 import { NetworkBlockedError } from '../../electron/main/services/no-network'
 
 /**
- * yt-dlp 首次下载（v2.1-M1 §4.5 的单测那一层）。
+ * yt-dlp 的下载与后台更新（单测那一层）。
  *
- * **失败路径全在这里验**，打包层只验"没有它时应用照常起 / 缓存视频照常开"。
+ * v2.1.1 起安装包里带着一份 yt-dlp，下载主要用来在后台换新版；一份都没有时（开发期）
+ * 仍然是"首次下载"。**失败路径全在这里验**，打包层只验几种有代表性的。
  * 理由是打包层造不出这些失败：真实网络的 404 和断流没法按需制造，
  * 而这里拿一个假 fetch 就能精确地复现每一种。
  *
@@ -32,15 +47,57 @@ const TAG = '2026.10.26'
 
 let home: string
 let cwd: string
+/** 冒充安装包里的 `Contents/Resources/bin`。默认是空的，要"包里带着一份"时用 seedBundled */
+let bundled: string
+
+/**
+ * 装好之后可执行文件在哪：文件夹版落在 `<binDir>/yt-dlp_macos/yt-dlp_macos`。
+ * （为什么从单文件换成文件夹版，见 electron/main/services/ytdlp.ts 开头。）
+ */
+const BIN = () => join(home, 'yt-dlp_macos', 'yt-dlp_macos')
+/** 2.1.0 及以前留下的单文件版 */
+const LEGACY = () => join(home, 'yt-dlp')
+
+const BUNDLED_BIN = () => join(bundled, 'yt-dlp_macos', 'yt-dlp_macos')
+const STAMP = () => join(home, UPDATE_CHECK_STAMP)
+
+function seedDir(binDir: string, content: string, tag?: string): void {
+  const dir = join(binDir, 'yt-dlp_macos')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'yt-dlp_macos'), content)
+  chmodSync(join(dir, 'yt-dlp_macos'), 0o755)
+  if (tag !== undefined) writeFileSync(join(dir, '.tag'), `${tag}\n`)
+}
+
+/** 预先放一份"已经下载到 userData 的"文件夹版。不给 tag = 没有 tag 文件 */
+function seed(content: string, tag?: string): void {
+  seedDir(home, content, tag)
+}
+
+/** 预先放一份"安装包里带的"文件夹版 */
+function seedBundled(tag?: string, content = FAKE_BINARY): void {
+  seedDir(bundled, content, tag)
+}
+
+/**
+ * 解压的替身。单测里服务器回的不是真的 zip，而是那个假脚本本身——
+ * 这里把它原样放成"解压出来的可执行文件"。真的 `ditto` 解压由打包层用例盯着。
+ */
+async function fakeExtract(zipPath: string, destDir: string): Promise<void> {
+  mkdirSync(destDir, { recursive: true })
+  copyFileSync(zipPath, join(destDir, 'yt-dlp_macos'))
+}
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'ytdlp-home-'))
   // 一个确定没有 resources/bin 的 cwd
   cwd = mkdtempSync(join(tmpdir(), 'ytdlp-cwd-'))
+  bundled = mkdtempSync(join(tmpdir(), 'ytdlp-bundled-'))
 })
 afterEach(() => {
   rmSync(home, { recursive: true, force: true })
   rmSync(cwd, { recursive: true, force: true })
+  rmSync(bundled, { recursive: true, force: true })
 })
 
 interface ServerOptions {
@@ -61,6 +118,8 @@ interface ServerOptions {
   /** 前 n 次调用先抛网络错，之后才正常 —— 模拟抖动 */
   failFirst?: number
   body?: string
+  /** `latest` 重定向到哪个 tag。默认 {@link TAG} */
+  tag?: string
 }
 
 /** 假 GitHub。整条下载流程除了"真网络"以外的每一步都真跑 */
@@ -76,7 +135,7 @@ function fakeFetch(opts: ServerOptions = {}) {
       throw new TypeError('fetch failed')
     }
     if (init?.redirect === 'manual') {
-      const tag = opts.evilTag ?? TAG
+      const tag = opts.evilTag ?? opts.tag ?? TAG
       return new Response(null, {
         status: opts.badRedirect ? 404 : 302,
         headers: opts.badRedirect
@@ -110,9 +169,11 @@ function make(opts: ServerOptions = {}, onProgress?: (p: unknown) => void) {
   const p = new GithubYtDlpProvisioner({
     binDir: home,
     baseUrl: BASE,
-    fetchImpl: impl,
+    fetchImpl: impl, extract: fakeExtract,
     env: {},
     cwd,
+    // 默认是个空目录：和"开发期没有包里那份"等价，原有用例不受影响
+    bundledDir: bundled,
     onProgress: onProgress as never,
   })
   return { p, calls }
@@ -129,7 +190,7 @@ describe('yt-dlp 首次下载：成功那条路', () => {
     const { p, calls } = make()
     const path = await p.ensure()
 
-    expect(path).toBe(join(home, 'yt-dlp'))
+    expect(path).toBe(BIN())
     expect(readFileSync(path, 'utf8')).toBe(FAKE_BINARY)
     // 可执行位：下完不 chmod 的话，下一步 execFile 会 EACCES
     expect(statSync(path).mode & 0o111).not.toBe(0)
@@ -149,19 +210,18 @@ describe('yt-dlp 首次下载：成功那条路', () => {
   })
 
   it('已经在位时一个请求都不发', async () => {
-    writeFileSync(join(home, 'yt-dlp'), FAKE_BINARY)
-    chmodSync(join(home, 'yt-dlp'), 0o755)
+    seed(FAKE_BINARY)
     const { p, calls } = make()
     await p.ensure()
     expect(calls).toEqual([])
   })
 
   it('force 时照旧重下 —— 「更新 yt-dlp」走这条（#10a）', async () => {
-    writeFileSync(join(home, 'yt-dlp'), 'old')
+    seed('old')
     const { p, calls } = make()
     await p.ensure({ force: true })
     expect(calls.length).toBe(3)
-    expect(readFileSync(join(home, 'yt-dlp'), 'utf8')).toBe(FAKE_BINARY)
+    expect(readFileSync(BIN(), 'utf8')).toBe(FAKE_BINARY)
   })
 
   /**
@@ -257,18 +317,18 @@ describe('yt-dlp 首次下载：失败路径（§4.2 的三种 + 取消）', () 
   })
 
   it('校验不过 → YTDLP_CHECKSUM，而且文件不留、原有状态不变', async () => {
-    writeFileSync(join(home, 'yt-dlp'), 'the-old-one')
+    seed('the-old-one')
     const { p } = make({ wrongSum: true })
     await expect(p.ensure({ force: true })).rejects.toMatchObject({ code: 'YTDLP_CHECKSUM' })
     expect(leftovers()).toEqual([])
     // 改名是最后一步，所以失败时原有那份一个字节都没动
-    expect(readFileSync(join(home, 'yt-dlp'), 'utf8')).toBe('the-old-one')
+    expect(readFileSync(BIN(), 'utf8')).toBe('the-old-one')
   })
 
   it('SUMS 里没有这个文件名那一行 → YTDLP_CHECKSUM，不硬着头皮装上', async () => {
     const { p } = make({ missingSumLine: true })
     await expect(p.ensure()).rejects.toMatchObject({ code: 'YTDLP_CHECKSUM' })
-    expect(existsSync(join(home, 'yt-dlp'))).toBe(false)
+    expect(existsSync(BIN())).toBe(false)
   })
 
   it('认不出 tag → YTDLP_DOWNLOAD，并且指出可能是资产改名了', async () => {
@@ -306,9 +366,9 @@ describe('yt-dlp 首次下载：失败路径（§4.2 的三种 + 取消）', () 
       if (url.endsWith(SUMS_ASSET)) return new Response(`${sha}  ${YTDLP_ASSET}\n`, { status: 200 })
       return new Response(body, { status: 200, headers: { 'content-length': String(body.length) } })
     }) as unknown as typeof globalThis.fetch
-    const q = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, env: {}, cwd })
+    const q = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, extract: fakeExtract, env: {}, cwd })
     await expect(q.ensure()).rejects.toThrow(/跑不起来/)
-    expect(existsSync(join(home, 'yt-dlp'))).toBe(false)
+    expect(existsSync(BIN())).toBe(false)
     void p
   })
 
@@ -341,7 +401,7 @@ describe('yt-dlp 首次下载：失败路径（§4.2 的三种 + 取消）', () 
       return new Response(body, { status: 200, headers: { 'content-length': '999' } })
     }) as unknown as typeof globalThis.fetch
 
-    const p = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, env: {}, cwd })
+    const p = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, extract: fakeExtract, env: {}, cwd })
     const pending = p.ensure()
     // 等它真的开始读流再取消
     await vi.waitFor(() => expect(signalSeen).toBeDefined())
@@ -349,7 +409,7 @@ describe('yt-dlp 首次下载：失败路径（§4.2 的三种 + 取消）', () 
 
     await expect(pending).rejects.toBeTruthy()
     expect(leftovers()).toEqual([])
-    expect(existsSync(join(home, 'yt-dlp'))).toBe(false)
+    expect(existsSync(BIN())).toBe(false)
   })
 })
 
@@ -387,10 +447,10 @@ describe('yt-dlp 首次下载：重试策略（§4.2 —— 只重试抖动）',
       })
     }) as unknown as typeof globalThis.fetch
 
-    const p = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, env: {}, cwd })
+    const p = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, extract: fakeExtract, env: {}, cwd })
     await expect(p.ensure()).resolves.toBeTruthy()
     expect(attempt).toBe(2)
-    expect(readFileSync(join(home, 'yt-dlp'), 'utf8')).toBe(FAKE_BINARY)
+    expect(readFileSync(BIN(), 'utf8')).toBe(FAKE_BINARY)
   })
 
   /**
@@ -430,7 +490,7 @@ describe('yt-dlp 首次下载：重试策略（§4.2 —— 只重试抖动）',
     const p = new GithubYtDlpProvisioner({
       binDir: home,
       baseUrl: BASE,
-      fetchImpl: impl,
+      fetchImpl: impl, extract: fakeExtract,
       env: {},
       cwd,
       // 真等 60 秒没人会跑这条用例。这个旋钮本身也是实测之后要调的那个值
@@ -444,7 +504,7 @@ describe('yt-dlp 首次下载：重试策略（§4.2 —— 只重试抖动）',
       new GithubYtDlpProvisioner({
         binDir: home,
         baseUrl: BASE,
-        fetchImpl: impl,
+        fetchImpl: impl, extract: fakeExtract,
         env: {},
         cwd,
         stallTimeoutMs: 80,
@@ -486,7 +546,21 @@ describe('网络闸（no-network.ts）', () => {
     // 这里跑在仓库里，所以答案会是开发期那份 —— 不断言具体是哪个，只断言它不抛
     expect(() => p.status()).not.toThrow()
     expect(['ready', 'missing']).toContain(p.status().state)
-    await expect(p.ensure()).rejects.toThrow(NetworkBlockedError)
+    // force = 一定要下载，这才是闸要拦的事（不 force 时仓库里那份可能在，见下一条）
+    await expect(p.ensure({ force: true })).rejects.toThrow(NetworkBlockedError)
+  })
+
+  /**
+   * 闸拦的是**下载**，不是"用已经有的那份"。包里带着 yt-dlp 之后，离线测试里的打包版
+   * 一启动就是 ready；这时 ensure 还抛"网络被拦"就是在说瞎话。
+   */
+  it('闸开着但包里带着一份：ensure 照常给出来，force 才抛', async () => {
+    seedBundled(TAG)
+    const p = createYtDlpProvisioner(home, { SHADOW_NO_NETWORK: '1' }, undefined, bundled)
+
+    expect(p.status()).toEqual({ state: 'ready', path: BUNDLED_BIN() })
+    await expect(p.ensure()).resolves.toBe(BUNDLED_BIN())
+    await expect(p.ensure({ force: true })).rejects.toThrow(NetworkBlockedError)
   })
 
   /**
@@ -518,3 +592,324 @@ describe('错误类型', () => {
 
 // vi 只为让 lint 知道 import 被用到了；本文件不需要 mock 任何模块
 void vi
+
+describe('旧的单文件版：自动换成文件夹版', () => {
+  /**
+   * 2.1.0 及以前下载的是单文件版，每次启动约 22 秒。已经装了它的用户不会再走
+   * "第一次下载"那条路——不在 ensure() 里主动换，这次修复对老用户等于没发生。
+   */
+  it('只有旧的单文件版时：这一次先用旧的，后台换成文件夹版，下一次用新的', async () => {
+    writeFileSync(LEGACY(), FAKE_BINARY)
+    chmodSync(LEGACY(), 0o755)
+    const { p, calls } = make()
+
+    // 不让正在等字幕的人为"以后会快"多等一次下载
+    await expect(p.ensure()).resolves.toBe(LEGACY())
+    await p.whenIdle()
+
+    expect(calls.length).toBe(3)
+    await expect(p.ensure()).resolves.toBe(BIN())
+    expect(existsSync(LEGACY())).toBe(false)
+    expect(leftovers()).toEqual([])
+  })
+
+  /**
+   * ⚠️ 换不成就接着用旧的。没网时老用户原本是能抓字幕的（只是慢），
+   * 不能因为"想升级"反而把他们挡在外面。
+   */
+  it('后台换的时候失败了就一直用旧的那份，而且这次运行里不再重试', async () => {
+    writeFileSync(LEGACY(), FAKE_BINARY)
+    chmodSync(LEGACY(), 0o755)
+    const { p, calls } = make({ binStatus: 404 })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(p.ensure()).resolves.toBe(LEGACY())
+    await p.whenIdle()
+    const afterFirst = calls.length
+    await expect(p.ensure()).resolves.toBe(LEGACY())
+    await p.whenIdle()
+
+    expect(calls.length).toBe(afterFirst)
+    expect(existsSync(LEGACY())).toBe(true)
+    expect(existsSync(BIN())).toBe(false)
+    expect(leftovers()).toEqual([])
+    warn.mockRestore()
+  })
+
+  it('两份都在时用文件夹版，一个请求都不发', async () => {
+    writeFileSync(LEGACY(), FAKE_BINARY)
+    seed(FAKE_BINARY)
+    const { p, calls } = make()
+
+    await expect(p.ensure()).resolves.toBe(BIN())
+    expect(calls).toEqual([])
+  })
+
+  it('压缩包解开后没有可执行文件 → YTDLP_DOWNLOAD，不留残骸', async () => {
+    const { impl } = fakeFetch()
+    const p = new GithubYtDlpProvisioner({
+      binDir: home,
+      baseUrl: BASE,
+      fetchImpl: impl,
+      extract: async (_zip, dest) => {
+        mkdirSync(dest, { recursive: true })
+      },
+      env: {},
+      cwd,
+    })
+
+    await expect(p.ensure()).rejects.toMatchObject({ code: 'YTDLP_DOWNLOAD' })
+    expect(existsSync(BIN())).toBe(false)
+    expect(leftovers()).toEqual([])
+  })
+})
+
+describe('安装包里带着一份（v2.1.1）', () => {
+  /**
+   * 这条是把 yt-dlp 打回包里的全部意义：**第一次使用不依赖下载**。
+   * 少了它，ensure 里哪天又加回"userData 里没有就下载"，三层测试都看不出来——
+   * 应用照常能用，只是每个新用户又要等一次 54MB。
+   */
+  it('userData 里什么都没有时 ensure 立刻给出包里那份，一个请求都不发', async () => {
+    seedBundled(TAG)
+    const { p, calls } = make()
+
+    expect(p.status()).toEqual({ state: 'ready', path: BUNDLED_BIN() })
+    await expect(p.ensure()).resolves.toBe(BUNDLED_BIN())
+    await p.whenIdle()
+
+    expect(calls).toEqual([])
+    expect(existsSync(BIN())).toBe(false)
+  })
+
+  it('有文件夹版可用时，2.1.0 留下的单文件版被清掉，而且不为它联网', async () => {
+    seedBundled(TAG)
+    writeFileSync(LEGACY(), FAKE_BINARY)
+    chmodSync(LEGACY(), 0o755)
+    const { p, calls } = make()
+
+    await expect(p.ensure()).resolves.toBe(BUNDLED_BIN())
+    await vi.waitFor(() => expect(existsSync(LEGACY())).toBe(false))
+    expect(calls).toEqual([])
+  })
+
+  it('force（手动更新）下到 userData，写上 tag；之后用的是新下的那份', async () => {
+    seedBundled('2026.01.01')
+    const { p } = make()
+
+    await expect(p.ensure({ force: true })).resolves.toBe(BIN())
+    expect(readFileSync(join(home, 'yt-dlp_macos', '.tag'), 'utf8').trim()).toBe(TAG)
+    await expect(p.ensure()).resolves.toBe(BIN())
+    // 包里那份一个字节都没动：它在应用的签名里封着，运行时不许改
+    expect(readFileSync(BUNDLED_BIN(), 'utf8')).toBe(FAKE_BINARY)
+  })
+
+  it('force 失败时照旧能用包里那份', async () => {
+    seedBundled(TAG)
+    const { p } = make({ wrongSum: true })
+
+    await expect(p.ensure({ force: true })).rejects.toMatchObject({ code: 'YTDLP_CHECKSUM' })
+    await expect(p.ensure()).resolves.toBe(BUNDLED_BIN())
+    expect(leftovers()).toEqual([])
+  })
+})
+
+describe('后台更新：到期才检查（7 天）', () => {
+  const NOW = Date.UTC(2026, 11, 9)
+  const DAY = 24 * 60 * 60 * 1000
+  const stampAt = (t: number) => writeFileSync(STAMP(), `${t}\n`)
+  const readStamp = () => Number(readFileSync(STAMP(), 'utf8').trim())
+
+  it('间隔是 7 天', () => {
+    expect(UPDATE_CHECK_INTERVAL_MS).toBe(7 * DAY)
+  })
+
+  it('距离上次检查不到 7 天：一个请求都不发', async () => {
+    seedBundled('2026.01.01')
+    stampAt(NOW - 7 * DAY + 1)
+    const { p, calls } = make({ tag: '2026.12.06' })
+
+    await expect(p.checkForUpdate(NOW)).resolves.toBe('throttled')
+
+    expect(calls).toEqual([])
+    expect(existsSync(BIN())).toBe(false)
+    // 没检查就不该动时间戳，否则会把下一次检查越推越后
+    expect(readStamp()).toBe(NOW - 7 * DAY + 1)
+  })
+
+  it('满 7 天、已经是最新：只发一次解析 tag 的请求，不下载，记下这次检查', async () => {
+    seedBundled(TAG)
+    stampAt(NOW - 7 * DAY)
+    const { p, calls } = make()
+
+    await expect(p.checkForUpdate(NOW)).resolves.toBe('current')
+
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toContain('/latest/download/')
+    expect(existsSync(BIN())).toBe(false)
+    expect(readStamp()).toBe(NOW)
+  })
+
+  it('从来没检查过、有新版：下到 userData 并换用它，包里那份不动', async () => {
+    seedBundled('2026.01.01')
+    const { p, calls } = make({ tag: '2026.12.06' })
+
+    await expect(p.checkForUpdate(NOW)).resolves.toBe('updated')
+
+    // 解析 tag 一次（下载复用它，不再问第二遍）+ SUMS + zip
+    expect(calls).toHaveLength(3)
+    expect(calls.every((c) => !c.includes('/latest/') || c === calls[0])).toBe(true)
+    expect(calls[1]).toContain('/download/2026.12.06/')
+    expect(readFileSync(join(home, 'yt-dlp_macos', '.tag'), 'utf8').trim()).toBe('2026.12.06')
+    await expect(p.ensure()).resolves.toBe(BIN())
+    expect(existsSync(BUNDLED_BIN())).toBe(true)
+    expect(existsSync(STAMP())).toBe(true)
+    expect(leftovers()).toEqual([])
+
+    // 刚检查过：紧接着再问就被节流掉
+    await expect(p.checkForUpdate(readStamp() + 1000)).resolves.toBe('throttled')
+    expect(calls).toHaveLength(3)
+  })
+
+  /**
+   * "本机最好的那份"是两份里新的。只和包里那份比的话，更新过一次的用户
+   * 每到期一次就会把同一个版本再下一遍。
+   */
+  it('和本机较新的那份比：userData 里已经是最新时不重复下载', async () => {
+    seedBundled('2026.01.01')
+    seed(FAKE_BINARY, '2026.12.06')
+    const { p, calls } = make({ tag: '2026.12.06' })
+
+    await expect(p.checkForUpdate(NOW)).resolves.toBe('current')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('后台更新不推进度，下载途中 status 照旧是 ready', async () => {
+    seedBundled('2026.01.01')
+    const seen: unknown[] = []
+    const { p } = make({ tag: '2026.12.06' }, (x) => seen.push(x))
+
+    const pending = p.checkForUpdate(NOW)
+    // 让它走到下载那一步
+    await vi.waitFor(() => expect(leftovers().length).toBeGreaterThan(0))
+    expect(p.status()).toEqual({ state: 'ready', path: BUNDLED_BIN() })
+    await expect(pending).resolves.toBe('updated')
+
+    expect(seen).toEqual([])
+  })
+
+  /**
+   * ⚠️ 失败**不记时间戳**：没网的那一次不该让更新平白晚七天。
+   * 也不抛、不动现有的那份、不留残骸。
+   */
+  for (const [name, opts] of [
+    ['问不到最新版本', { badRedirect: true }],
+    ['连不上', { failFirst: 99 }],
+    ['下载 404', { tag: '2026.12.06', binStatus: 404 }],
+    ['校验不过', { tag: '2026.12.06', wrongSum: true }],
+  ] as const) {
+    it(`失败（${name}）：不抛、继续用现有的那份、下次还会再试`, async () => {
+      seedBundled('2026.01.01')
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { p } = make(opts)
+
+      await expect(p.checkForUpdate(NOW)).resolves.toBe('failed')
+
+      expect(existsSync(STAMP())).toBe(false)
+      expect(existsSync(BIN())).toBe(false)
+      expect(leftovers()).toEqual([])
+      await expect(p.ensure()).resolves.toBe(BUNDLED_BIN())
+      warn.mockRestore()
+    })
+  }
+
+  it('时间戳在未来（改过系统时间）不算数，照常检查', async () => {
+    seedBundled(TAG)
+    stampAt(NOW + 30 * DAY)
+    const { p, calls } = make()
+
+    await expect(p.checkForUpdate(NOW)).resolves.toBe('current')
+    expect(calls).toHaveLength(1)
+  })
+
+  /** 没有 tag 文件算最旧（见 ytdlp.ts 的 readYtDlpTag）：下一份带 tag 的回来 */
+  it('本机那份没有 tag 文件：当成最旧，下载一份带 tag 的', async () => {
+    seed(FAKE_BINARY)
+    const { p } = make()
+
+    await expect(p.checkForUpdate(NOW)).resolves.toBe('updated')
+    expect(readFileSync(join(home, 'yt-dlp_macos', '.tag'), 'utf8').trim()).toBe(TAG)
+  })
+
+  it('一份文件夹版都没有时不归它管（那是 ensure 的事），一个请求都不发', async () => {
+    const { p, calls } = make()
+    await expect(p.checkForUpdate(NOW)).resolves.toBe('failed')
+    expect(calls).toEqual([])
+  })
+})
+
+describe('启动预热', () => {
+  it('包里带着一份、还没到检查更新的时候：不联网', async () => {
+    seedBundled(TAG)
+    writeFileSync(STAMP(), `${Date.now()}\n`)
+    const { p, calls } = make()
+
+    await prewarmYtDlp(p, {})
+
+    expect(calls).toEqual([])
+    expect(existsSync(BIN())).toBe(false)
+  })
+
+  it('预热之后顺带检查更新：到期且有新版就换上', async () => {
+    seedBundled('2026.01.01')
+    const { p } = make({ tag: '2026.12.06' })
+
+    await prewarmYtDlp(p, {})
+
+    await expect(p.ensure()).resolves.toBe(BIN())
+    expect(readFileSync(join(home, 'yt-dlp_macos', '.tag'), 'utf8').trim()).toBe('2026.12.06')
+  })
+
+  it('一份都没有（开发期）：下载下来，之后 ensure 不再联网', async () => {
+    const { p, calls } = make()
+
+    await prewarmYtDlp(p, {})
+
+    expect(existsSync(BIN())).toBe(true)
+    // 解析 tag + SUMS + zip。刚下到的就是最新版，紧接着的更新检查不该再问一遍
+    expect(calls).toHaveLength(3)
+    await p.ensure()
+    expect(calls).toHaveLength(3)
+  })
+
+  it('失败不抛 —— 预热不是用户发起的，没网时什么都不说', async () => {
+    const { p } = make({ binStatus: 404 })
+    await expect(prewarmYtDlp(p, {})).resolves.toBeUndefined()
+    expect(existsSync(BIN())).toBe(false)
+  })
+
+  it('更新检查失败也不抛', async () => {
+    seedBundled('2026.01.01')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { p } = make({ failFirst: 99 })
+
+    await expect(prewarmYtDlp(p, {})).resolves.toBeUndefined()
+    await expect(p.ensure()).resolves.toBe(BUNDLED_BIN())
+    warn.mockRestore()
+  })
+
+  /**
+   * 测试环境要自己决定什么时候下载、什么时候检查更新。启动时偷偷做掉，那些用例就验不到了。
+   */
+  it('网络闸开着、或者下载源是替身时一律不动', async () => {
+    seedBundled('2026.01.01')
+    const { p, calls } = make({ tag: '2026.12.06' })
+
+    await prewarmYtDlp(p, { SHADOW_NO_NETWORK: '1' })
+    await prewarmYtDlp(p, { SHADOW_YTDLP_BASE_URL: 'http://127.0.0.1:1/releases' })
+
+    expect(calls).toEqual([])
+    expect(existsSync(BIN())).toBe(false)
+    expect(existsSync(STAMP())).toBe(false)
+  })
+})

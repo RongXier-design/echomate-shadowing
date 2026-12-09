@@ -1,31 +1,53 @@
+import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
-import { chmod, mkdir, rename, rm } from 'node:fs/promises'
+import { createWriteStream, existsSync } from 'node:fs'
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 import type { AppErrorCode, YtDlpProgress, YtDlpStatus } from '@shared/types'
 import { networkBlocked, NetworkBlockedError } from './no-network'
-import { findYtDlpPath, ytDlpVersion } from './ytdlp'
+import {
+  FIRST_RUN_TIMEOUT_MS,
+  YTDLP_DIR,
+  YTDLP_EXE,
+  YTDLP_TAG_FILE,
+  findYtDlpPath,
+  isNewerTag,
+  legacyBinPath,
+  onedirBinPath,
+  readYtDlpTag,
+  ytDlpVersion,
+} from './ytdlp'
 
 /**
- * yt-dlp 的首次下载（v2.1-M1，TDD §4.2，BACKLOG #55d 下半 / #10a）。
+ * yt-dlp 的下载：现在主要用来**在后台换成新版**（v2.1.1）。
  *
- * ## 为什么不随包带
+ * ## 安装包里已经带了一份，为什么还留着下载
  *
- * 那 37MB 买到的是零收益：**抓 YouTube 字幕本来就要联网**，留一份种子只能让
- * "要联网的那件事"在没网时失败得早一点。真正需要离线可用的是回播已缓存的视频，
- * 而那条路完全不碰 yt-dlp（§4.3）。详细理由见 TDD §4.6。
+ * v2.1 把 yt-dlp 从包里拿掉、改成第一次使用时下载，理由是"抓字幕本来就要联网，
+ * 带一份换不来离线能力"。那个理由没错，但漏算了**等待**：全新安装后第一次贴链接要等
+ * 下载 54MB + 新文件首次运行，实测约 34 秒，而且 GitHub 连不上时第一步就走不下去。
+ * v2.1.1 把它重新打进包（见 electron-builder.yml 的 extraResources），首次使用只剩预热。
  *
- * ## 为什么要自己写一遍，不复用 scripts/fetch-ytdlp.mjs
+ * 但包里那份会**过时**：yt-dlp 发版很勤，YouTube 一改版旧版就抓不到字幕，而用户不会
+ * 为此重装应用。所以下载逻辑整套留着，换了个用途：
+ *   · {@link GithubYtDlpProvisioner.checkForUpdate}：最多每 7 天问一次有没有新版，有就下到 userData；
+ *   · `ensure({ force: true })`：手动更新；
+ *   · 一份文件夹版都没有时（开发期没跑过 `npm run fetch:ytdlp`）照旧是"首次下载"。
+ * 用哪一份由 ytdlp.ts 的候选顺序决定：userData 那份和包里那份里 tag 新的。
  *
- * 那个 30 行的开发期脚本是 `writeFileSync` + `chmodSync`，**没有任何校验**，
- * 也报不了进度、取消不了。运行时这份要面对真实用户的网络，四件事都得有。
- * 两者唯一共享的概念是 URL 常量。
+ * ## 为什么不和 scripts/fetch-ytdlp.mjs 共用一份实现
+ *
+ * 两边做的是同一件事（解析 tag、校验、ditto 解压、写 tag），但构建脚本是一次性的、
+ * 失败就退出；运行时这份要面对真实用户的网络：进度、取消、重试、不留残骸、不动原有那份。
+ * 两者共享的只有资产名和目录结构。
  */
 
 /** GitHub release 的根。资产名是**硬编码的字符串**，上游改名就会 404 —— 所以报错里要带上试过的 URL */
 export const GITHUB_RELEASES = 'https://github.com/yt-dlp/yt-dlp/releases'
-export const YTDLP_ASSET = 'yt-dlp_macos'
+/** 文件夹版（onedir）。为什么不用单文件的 `yt-dlp_macos`，见 ytdlp.ts 开头 */
+export const YTDLP_ASSET = 'yt-dlp_macos.zip'
 export const SUMS_ASSET = 'SHA2-256SUMS'
 
 /** 进度推送的节流：37MB 按 64KB 一块是 500 多次，不节流会把 IPC 刷爆 */
@@ -42,6 +64,21 @@ const SMALL_REQUEST_TIMEOUT_MS = 30_000
 
 type Env = Record<string, string | undefined>
 type FetchImpl = typeof globalThis.fetch
+/** 把下载好的 zip 解到 `destDir`（目录不存在时由它创建） */
+type ExtractImpl = (zipPath: string, destDir: string) => Promise<void>
+
+const execFileAsync = promisify(execFile)
+
+/**
+ * 用系统自带的 `ditto` 解压。
+ *
+ * 不引第三方 zip 库：应用只跑在 macOS 上，`/usr/bin/ditto` 一定在，
+ * 而且它保留可执行位和压缩包里 Python.framework 的符号链接——
+ * 这两样丢了任何一个，解出来的 yt-dlp 都跑不起来。
+ */
+const dittoExtract: ExtractImpl = async (zipPath, destDir) => {
+  await execFileAsync('/usr/bin/ditto', ['-x', '-k', zipPath, destDir], { timeout: 120_000 })
+}
 
 export class YtDlpProvisionError extends Error {
   constructor(
@@ -65,7 +102,25 @@ export interface YtDlpProvisioner {
   status(): YtDlpStatus
   /** 取消正在进行的下载。没有在下载时什么都不做 */
   cancel(): void
+  /** 等后台的下载 / 升级收尾（没有在飞的就立刻返回）。可选：只有真会下载的实现才需要 */
+  whenIdle?(): Promise<void>
+  /** 到期了才问一次有没有新版，有就在后台下载。可选，理由同上。**从不抛** */
+  checkForUpdate?(now?: number): Promise<UpdateCheckResult>
 }
+
+/**
+ * 后台更新检查的结果（只给日志和测试看，界面不显示）：
+ *   · `throttled` 距离上次检查不到 7 天，一个请求都没发；
+ *   · `current`   问过了，本机最好的那份不比最新版旧；
+ *   · `updated`   下载并换上了新版；
+ *   · `failed`    问不到或者下载失败——下次启动再试。
+ */
+export type UpdateCheckResult = 'throttled' | 'current' | 'updated' | 'failed'
+
+/** 两次更新检查之间至少隔多久 */
+export const UPDATE_CHECK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000
+/** 记"上次检查是什么时候"的小文件，在 `userData/bin` 下，内容是毫秒时间戳 */
+export const UPDATE_CHECK_STAMP = '.update-checked'
 
 /**
  * 真实实现：从 GitHub release 下载、校验 sha256、原子落地。
@@ -80,7 +135,11 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
   private readonly fetchImpl: FetchImpl
   private readonly env: Env
   private readonly cwd: string
+  private readonly bundledDir?: string
   private readonly stallTimeoutMs: number
+  private readonly extract: ExtractImpl
+  /** 这次运行里把旧的单文件版换成文件夹版已经失败过一次。失败过就不再试，免得每抓一次字幕都去敲一次 GitHub */
+  private upgradeFailed = false
   private readonly onProgress?: (p: YtDlpProgress | null) => void
   /**
    * 单飞。两个入口（抓字幕前、自检栏的「下载」）+ 用户连点，
@@ -91,6 +150,12 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
    */
   private inFlight: Promise<string> | null = null
   private controller: AbortController | null = null
+  /**
+   * 在飞的这次下载是不是**后台更新**。是的话不推进度、`status()` 也照旧报 ready：
+   * 用户手里那份好好的能用，这时候在界面上显示"正在下载 yt-dlp"只会让人以为
+   * 抓字幕在等它。有人显式要下载（force / 一份都没有）并撞上这次在飞的，就转成前台。
+   */
+  private quiet = false
 
   constructor(opts: {
     /** 放二进制的目录，通常是 `userData/bin` */
@@ -100,6 +165,8 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
     env?: Env
     /** 开发期候选的基准目录。只为测试留的缝，见 ytdlp.ts 的 ytDlpCandidates */
     cwd?: string
+    /** 安装包里那份所在的目录。见 ytdlp.ts 的 ytDlpCandidates：必须由调用方传，不在里面读 resourcesPath */
+    bundledDir?: string
     /**
      * 下载**卡住**多久放弃，默认 {@link STALL_TIMEOUT_MS}。
      *
@@ -107,6 +174,8 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
      * 没人会跑），而且 2026-10-28 那次真实下载之后要调的就是这个值。
      */
     stallTimeoutMs?: number
+    /** 解压的实现。**只为测试留的缝**：单测里没有真的 zip，换成一个拷文件的替身 */
+    extract?: ExtractImpl
     /**
      * 进度的**唯一**出口，构造时给一次。
      *
@@ -121,35 +190,154 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
     this.fetchImpl = opts.fetchImpl ?? globalThis.fetch
     this.env = opts.env ?? process.env
     this.cwd = opts.cwd ?? process.cwd()
+    this.bundledDir = opts.bundledDir
     this.stallTimeoutMs = opts.stallTimeoutMs ?? STALL_TIMEOUT_MS
+    this.extract = opts.extract ?? dittoExtract
     this.onProgress = opts.onProgress
   }
 
+  private find(): string | null {
+    return findYtDlpPath(this.binDir, this.env, this.cwd, this.bundledDir)
+  }
+
+  /** 这条路径是不是文件夹版（不管是 userData 的、包里的还是开发期的） */
+  private isOnedir(path: string): boolean {
+    return path.endsWith(join(YTDLP_DIR, YTDLP_EXE))
+  }
+
   status(): YtDlpStatus {
-    if (this.inFlight) return { state: 'downloading', path: null }
-    const path = findYtDlpPath(this.binDir, this.env, this.cwd)
+    if (this.inFlight && !this.quiet) return { state: 'downloading', path: null }
+    const path = this.find()
     return path ? { state: 'ready', path } : { state: 'missing', path: null }
   }
 
   async ensure(options: EnsureOptions = {}): Promise<string> {
     if (!options.force) {
-      const existing = findYtDlpPath(this.binDir, this.env, this.cwd)
-      if (existing) return existing
+      const existing = this.find()
+      if (existing) {
+        const isLegacy = !!this.binDir && existing === legacyBinPath(this.binDir)
+        if (!isLegacy) {
+          /*
+            ## 有一份能用的就立刻返回，**不为"第一次"联网**
+
+            装好的应用里永远走这条：包里带着一份文件夹版。换新版是 checkForUpdate 的事，
+            不在这里做——这里是抓字幕的必经之路，不能让它等网络。
+
+            顺手把 2.1.0 留下的单文件版清掉：有文件夹版可用之后候选顺序里轮不到它了，
+            留着只是 37MB 的死重。不等它、删不掉也不影响使用。
+          */
+          if (this.binDir && this.isOnedir(existing)) {
+            void rm(legacyBinPath(this.binDir), { force: true }).catch(() => {})
+          }
+          return existing
+        }
+        /*
+          ## 只有旧的单文件版：能用，先用着，后台换掉
+
+          只会出现在**没有包里那份**的环境（开发期）里：2.1.0 下载的单文件版每次启动
+          6～22 秒，要主动换成文件夹版。
+
+          ⚠️ **不让调用方等这次升级**：下载 54MB 加首次运行要几十秒，让正在等字幕的人
+          为"以后会快"多等这么久是本末倒置。这一次照旧用旧的，换好之后下一次自然用新的
+          （候选顺序里文件夹版在前）。换不成（没网等）就一直用旧的，这次运行里不再试。
+        */
+        if (!this.upgradeFailed) this.upgradeInBackground()
+        return existing
+      }
     }
-    // 第二个调用者等同一个 promise，而不是自己再下一遍
+    return this.startDownload()
+  }
+
+  /** 等后台的下载 / 升级收尾。没有在飞的就立刻返回。给启动预热和测试用 */
+  async whenIdle(): Promise<void> {
+    await this.inFlight?.catch(() => {})
+  }
+
+  /**
+   * 后台更新：**到期了才问**，问到有新版才下载。
+   *
+   * ## 为什么要有它
+   *
+   * 包里那份 yt-dlp 的版本停在打包那天，而 YouTube 一改版旧版就抓不到字幕。
+   * 不主动换的话，用户看到的是"字幕突然抓不到了"，而唯一的办法是等应用发新版。
+   *
+   * ## 节流
+   *
+   * 距离上次检查不到 {@link UPDATE_CHECK_INTERVAL_MS}（7 天）就**一个请求都不发**。
+   * 时间戳落在 `<binDir>/.update-checked`。它只在**得出结论**（已是最新 / 换好了）时才写：
+   * 问不到、下载失败都不写，下次启动再试——没网的那次不该让更新平白晚七天。
+   * 代价是上游的资产真坏了的时候每次启动都会试一次下载；启动是人发起的，次数有限。
+   *
+   * ## 到期之后
+   *
+   * 解析最新 tag（一次重定向请求，几百字节），和本机最好的那份（userData 的和包里的
+   * 取新的）比。不比它新就结束。新的话走和手动下载**同一条路**（校验 sha256、暂存目录里
+   * 自检、原子替换）下到 userData，只是不推进度（见 quiet）。
+   *
+   * ⚠️ 本机一份文件夹版都没有（只有旧单文件版、或者什么都没有）时不归这里管：
+   * 那是 ensure 的事。`YTDLP_PATH` 指着别处时也不动——那是有人明确说了"用这份"。
+   *
+   * **从不抛**：这是后台的事，失败不该以任何形式打扰用户。
+   */
+  async checkForUpdate(now: number = Date.now()): Promise<UpdateCheckResult> {
+    if (!this.binDir) return 'failed'
+    const stampPath = join(this.binDir, UPDATE_CHECK_STAMP)
+    try {
+      const last = Number((await readFile(stampPath, 'utf8')).trim())
+      // 时间戳在未来（改过系统时间）不算数，否则会把检查无限期推后
+      if (Number.isFinite(last) && last <= now && now - last < UPDATE_CHECK_INTERVAL_MS) {
+        return 'throttled'
+      }
+    } catch {
+      // 没有这个文件 = 从来没检查过
+    }
+
+    try {
+      const existing = this.find()
+      if (!existing || !this.isOnedir(existing) || existing === this.env.YTDLP_PATH) return 'failed'
+      if (this.inFlight) return 'failed'
+
+      const latest = await this.resolveTag()
+      // find() 给的就是本机最好的那份（候选顺序里 tag 新的在前），它的 tag 在可执行文件旁边。
+      // 没有 tag 文件读出来是 ''，比任何 tag 都旧（见 readYtDlpTag）——于是会下载一份带 tag 的
+      const local = readYtDlpTag(dirname(dirname(existing)))
+      let result: UpdateCheckResult = 'current'
+      if (isNewerTag(latest, local)) {
+        await this.startDownload({ tag: latest, quiet: true })
+        result = 'updated'
+      }
+      await mkdir(this.binDir, { recursive: true })
+      await writeFile(stampPath, `${now}\n`)
+      return result
+    } catch (e) {
+      console.warn('[yt-dlp] 后台更新没成，继续用现有的那份：', e)
+      return 'failed'
+    }
+  }
+
+  private upgradeInBackground(): void {
+    if (this.inFlight) return
+    void this.startDownload().catch((e) => {
+      this.upgradeFailed = true
+      console.warn('[yt-dlp] 没能换成文件夹版，继续用旧的单文件版（会慢）：', e)
+    })
+  }
+
+  private startDownload(opts: { tag?: string; quiet?: boolean } = {}): Promise<string> {
     if (!this.inFlight) {
       this.controller = new AbortController()
-      this.inFlight = this.download(this.controller.signal).finally(() => {
+      this.quiet = opts.quiet ?? false
+      this.inFlight = this.download(this.controller.signal, opts.tag).finally(() => {
+        const wasQuiet = this.quiet
         this.inFlight = null
         this.controller = null
-        /*
-          ⚠️ 结束时**一定要推一个 null**，成功失败都推。
-          少了这一下，界面上那条「下载中…」就永远挂着，而且看起来像卡死——
-          2026-10-28 打包用例 ④ 就是这么红的：自检栏停在下载中，
-          「检查」按钮再也没出现过。
-        */
-        this.onProgress?.(null)
+        this.quiet = false
+        // 结束推一个 null：成功和失败都推，界面靠它把进度条收起来
+        if (!wasQuiet) this.onProgress?.(null)
       })
+    } else if (!opts.quiet) {
+      // 有人显式要这次下载的结果了：后台更新转成前台，进度开始往外推
+      this.quiet = false
     }
     return this.inFlight
   }
@@ -167,7 +355,7 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
    *
    * 不走 `api.github.com`：它有 60 次/小时的未认证限流，而 release 页面的重定向没有。
    */
-  private async download(signal: AbortSignal): Promise<string> {
+  private async download(signal: AbortSignal, knownTag?: string): Promise<string> {
     /*
       ⚠️ `binDir` 为空 = 这个实例是"只认已经在位的那份"（smoke / seg:report 那条路）。
       走到这里说明有人指望它下载，但它不知道该下到哪儿。
@@ -180,47 +368,81 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
           '要能下载的话，用 createYtDlpProvisioner(join(userData, "bin")) 造一个。',
       )
     }
-    const tag = await this.resolveTag(signal)
+    // 后台更新已经为了比较解析过一次 tag，直接用，不再多发一次请求
+    const tag = knownTag ?? (await this.resolveTag(signal))
     const binUrl = `${this.baseUrl}/download/${tag}/${YTDLP_ASSET}`
     const sumsUrl = `${this.baseUrl}/download/${tag}/${SUMS_ASSET}`
 
     const expected = await this.expectedSha256(sumsUrl, signal)
 
     await mkdir(this.binDir, { recursive: true })
-    const dest = join(this.binDir, 'yt-dlp')
+    const finalDir = join(this.binDir, YTDLP_DIR)
     // 临时文件和目标**同目录**：rename 才是原子的（跨文件系统会退化成拷贝）
-    const tmp = `${dest}.${randomBytes(6).toString('hex')}.part`
+    const rand = randomBytes(6).toString('hex')
+    const zipTmp = join(this.binDir, `${YTDLP_DIR}.${rand}.zip.part`)
+    const staging = join(this.binDir, `${YTDLP_DIR}.${rand}.part`)
 
     try {
-      const actual = await this.streamToFile(binUrl, tmp, signal)
+      const actual = await this.streamToFile(binUrl, zipTmp, signal)
       if (actual !== expected) {
         throw new YtDlpProvisionError(
           'YTDLP_CHECKSUM',
           `下载的 yt-dlp 校验不过，已丢弃。期望 ${expected.slice(0, 12)}…，实际 ${actual.slice(0, 12)}…`,
         )
       }
-      await rename(tmp, dest)
+
+      // 校验的是 zip 本身（SUMS 里就是 zip 的哈希），**校验过了才解压**
+      await this.extract(zipTmp, staging)
+      const stagedExe = join(staging, YTDLP_EXE)
+      if (!existsSync(stagedExe)) {
+        throw new YtDlpProvisionError(
+          'YTDLP_DOWNLOAD',
+          `yt-dlp 的压缩包解开后没有 ${YTDLP_EXE}，可能是上游改了包里的结构，已丢弃`,
+        )
+      }
       // 0o755 而不是 0o777：只有自己要写它
-      await chmod(dest, 0o755)
+      await chmod(stagedExe, 0o755)
+
+      /*
+        自检：能跑出版本号才算装上了。下得对但跑不起来（架构不符、被 Gatekeeper 拦）
+        在这里暴露，而不是等用户贴链接时表现成一条莫名的抓取失败。
+
+        ⚠️ 两件事和以前不一样：
+          · **在暂存目录里自检，过了才换上去**。以前是先换再检，检不过就删——
+            那样 force 更新失败时连原来那份好的也没了。
+          · 超时用 FIRST_RUN_TIMEOUT_MS。新解压的文件第一次运行要被系统扫一遍，
+            实测最长 24 秒；这一次顺带把它"跑热"，之后每次启动约 0.4 秒。
+            （改名不会让系统重扫，实测改名后仍是 0.5 秒。）
+      */
+      try {
+        await ytDlpVersion(stagedExe, FIRST_RUN_TIMEOUT_MS)
+      } catch (e) {
+        throw new YtDlpProvisionError(
+          'YTDLP_DOWNLOAD',
+          `yt-dlp 下载完了但跑不起来，已删除：${e instanceof Error ? e.message : String(e)}`,
+        )
+      }
+
+      // tag 记在旁边：以后和包里那份比新旧靠它（见 ytdlp.ts 的 readYtDlpTag）。
+      // 写在换上去**之前**，换上去的就已经是完整的一份
+      await writeFile(join(staging, YTDLP_TAG_FILE), `${tag}\n`)
+
+      await rm(finalDir, { recursive: true, force: true })
+      await rename(staging, finalDir)
     } catch (e) {
       // ⚠️ 失败一律**不留残骸**，而且原有那份（如果有）一个字节没动——
-      // 改名是最后一步，在它之前出错 dest 根本没被碰过。
-      await rm(tmp, { force: true })
+      // 换上去是最后一步，在它之前出错 finalDir 根本没被碰过。
+      await rm(zipTmp, { force: true })
+      await rm(staging, { recursive: true, force: true })
       throw e
     }
 
-    // 自检：能跑出版本号才算装上了。下得对但跑不起来（架构不符、被 Gatekeeper 拦）
-    // 在这里暴露，而不是等用户贴链接时表现成一条莫名的抓取失败。
-    try {
-      await ytDlpVersion(dest)
-    } catch (e) {
-      await rm(dest, { force: true })
-      throw new YtDlpProvisionError(
-        'YTDLP_DOWNLOAD',
-        `yt-dlp 下载完了但跑不起来，已删除：${e instanceof Error ? e.message : String(e)}`,
-      )
-    }
-    return dest
+    await rm(zipTmp, { force: true })
+    // 刚下到的就是最新版，等于检查过一次更新：记下时间，免得紧接着的更新检查再问一遍
+    await writeFile(join(this.binDir, UPDATE_CHECK_STAMP), `${Date.now()}\n`).catch(() => {})
+    // 旧的单文件版用不着了（候选顺序里文件夹版在前）。删掉省 37MB；删不掉也不影响使用
+    await rm(legacyBinPath(this.binDir), { force: true }).catch(() => {})
+    return onedirBinPath(this.binDir)
   }
 
   /**
@@ -359,11 +581,11 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
           const now = Date.now()
           if (now - lastReport >= PROGRESS_INTERVAL_MS) {
             lastReport = now
-            this.onProgress?.({ receivedBytes: received, totalBytes })
+            if (!this.quiet) this.onProgress?.({ receivedBytes: received, totalBytes })
           }
         }
         // 最后报一次，否则进度条会停在"差一点"
-        this.onProgress?.({ receivedBytes: received, totalBytes })
+        if (!this.quiet) this.onProgress?.({ receivedBytes: received, totalBytes })
       } catch (e) {
         // 卡住导致的 abort 要还原成"抖动"，而不是"用户取消了"
         if (stall.signal.aborted) {
@@ -472,14 +694,21 @@ class BlockedYtDlpProvisioner implements YtDlpProvisioner {
   constructor(
     private readonly binDir: string,
     private readonly env: Env,
+    private readonly bundledDir?: string,
   ) {}
 
   status(): YtDlpStatus {
-    const path = findYtDlpPath(this.binDir, this.env)
+    const path = findYtDlpPath(this.binDir, this.env, process.cwd(), this.bundledDir)
     return path ? { state: 'ready', path } : { state: 'missing', path: null }
   }
 
-  async ensure(): Promise<string> {
+  /**
+   * 已经有一份能用的（包里带的、`YTDLP_PATH` 指的）时照常给出来：**那不需要网络**。
+   * 只有真的要下载（一份都没有 / force）才是闸该拦的事。
+   */
+  async ensure(options: EnsureOptions = {}): Promise<string> {
+    const existing = options.force ? null : this.status().path
+    if (existing) return existing
     throw new NetworkBlockedError('下载 yt-dlp（会真的请求 GitHub）')
   }
 
@@ -499,13 +728,54 @@ export function createYtDlpProvisioner(
   binDir: string,
   env: Env = process.env,
   onProgress?: (p: YtDlpProgress | null) => void,
+  /** 安装包里那份所在的目录，只有打包版传（见 index.ts） */
+  bundledDir?: string,
 ): YtDlpProvisioner {
   const base = env.SHADOW_YTDLP_BASE_URL
-  if (!base && networkBlocked(env)) return new BlockedYtDlpProvisioner(binDir, env)
+  if (!base && networkBlocked(env)) return new BlockedYtDlpProvisioner(binDir, env, bundledDir)
   return new GithubYtDlpProvisioner({
     binDir,
     baseUrl: base || GITHUB_RELEASES,
     env,
+    bundledDir,
     onProgress,
   })
+}
+
+/**
+ * 启动时在后台把 yt-dlp 准备好（v2.1.1）。
+ *
+ * ## 做两件事
+ *
+ * 1. **预热**：跑一次 `--version`。安装包里那份 yt-dlp 在新装（或应用更新）之后第一次
+ *    运行要被系统扫一遍，实测 7～24 秒；之后每次约 0.4 秒。把这一次挪到启动时后台做，
+ *    用户找视频、复制链接的那段时间就把这笔账付掉了。
+ *    （开发期一份都没有时，这一步会先把它下载下来。）
+ * 2. **到期才检查更新**：见 {@link GithubYtDlpProvisioner.checkForUpdate}。排在预热后面，
+ *    不和它抢——用户马上要用的是手里这份。
+ *
+ * ⚠️ **做不到"任何情况下都在几秒内"**：装好后几秒钟内就贴链接的话，预热还没完，
+ * 这一次抓字幕仍然要自己付首次运行的那十几秒。
+ *
+ * ## 什么时候不做
+ *
+ * 测试环境一律不做（网络闸开着，或者下载源被换成了替身）：那些用例要自己决定
+ * 什么时候下载、什么时候检查更新，启动时偷偷做掉就验不到了。
+ *
+ * 失败一律吞掉：这是后台的事，不是用户发起的操作。
+ */
+export async function prewarmYtDlp(
+  provisioner: YtDlpProvisioner,
+  env: Env = process.env,
+): Promise<void> {
+  if (networkBlocked(env) || env.SHADOW_YTDLP_BASE_URL) return
+  try {
+    const path = await provisioner.ensure()
+    // 跑一次把它"跑热"。用首次运行的超时：包里那份第一次跑最长要 24 秒，平时的 20 秒不够
+    await ytDlpVersion(path, FIRST_RUN_TIMEOUT_MS).catch(() => {})
+    await provisioner.whenIdle?.()
+    await provisioner.checkForUpdate?.()
+  } catch {
+    // 见上：后台的事失败了不打扰用户
+  }
 }

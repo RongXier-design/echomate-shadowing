@@ -2,10 +2,10 @@
 
 EchoMate 本身以 [MIT 许可证](LICENSE) 发布。它用到了下面这些第三方组件，各自的版权归原作者所有，按各自的许可证使用。
 
-这份清单对应 **EchoMate 2.1.0**，由开发机上的 `node_modules` 整理而成（2026-12-05）。分四类：
+这份清单对应 **EchoMate 2.1.0**，由开发机上的 `node_modules` 整理而成（2026-12-05）；其中 yt-dlp 的部分（1.7 节和第 2 节）对应 2.1.0 之后把 yt-dlp 打进安装包的版本（2026-12-09 按 yt-dlp 官方仓库的说明核实）。分四类：
 
 1. **随安装包分发的**：打进 `.app` 里、发给用户的组件；
-2. **运行时下载的**：不在安装包里，应用第一次用到时从上游下载；
+2. **运行时下载的**：应用运行时从上游下载的（现在只有 yt-dlp 的新版本）；
 3. **只用于测试的**：仓库里的测试夹具，不进安装包；
 4. **许可证原文**。
 
@@ -91,15 +91,28 @@ MIT / ISC / BSD-3-Clause / Apache-2.0 / Unlicense 的许可证原文见第 4 节
 - 界面只使用系统自带字体（苹方、San Francisco 等），没有内嵌字体文件。
 - 单词和句子的朗读使用 macOS 自带的系统语音，不随应用分发。
 
+### 1.7 yt-dlp（抓字幕用的可执行文件，`Contents/Resources/bin/yt-dlp_macos/`）
+
+- 来源：<https://github.com/yt-dlp/yt-dlp>。安装包里带的是它官方发布的 macOS 文件夹版 `yt-dlp_macos.zip`（用 PyInstaller 打包的可执行文件，里面带着 Python 运行时和若干第三方库），打包时用 `npm run fetch:ytdlp` 从发布页下载、按官方的 `SHA2-256SUMS` 校验后解开。具体是哪个版本，见 `.app` 里的 `Contents/Resources/bin/yt-dlp_macos/.tag`（内容就是 yt-dlp 的发布版本号）。
+- **未作修改**：包里的每个文件都和上游发布的逐字节相同，只多了上面那个记版本号的 `.tag`。
+- **它是一个独立的程序**：EchoMate 只是在本机把它当作单独的进程运行来获取字幕，没有把它的代码并入 EchoMate。EchoMate 自己的代码仍然按 MIT 许可证发布。
+- **许可证：GPLv3 或更高版本（GPLv3+）。** yt-dlp 自己的源码是 Unlicense（公有领域，原文见第 4.5 节），但这种打包好的可执行文件不是。yt-dlp 的 README「Licensing」一节（<https://github.com/yt-dlp/yt-dlp#licensing>）写明：
+  > While yt-dlp is licensed under the Unlicense, many of the release files contain code from other projects with different licenses. Most notably, the PyInstaller-bundled executables include GPLv3+ licensed code, and as such the combined work is licensed under GPLv3+.
+  - GPLv3 全文：<https://www.gnu.org/licenses/gpl-3.0.html>。
+  - 其中各个第三方组件（Python、OpenSSL、SQLite、mutagen、curl_cffi、certifi、requests 等）的清单和许可证全文，在上游仓库的 [`THIRD_PARTY_LICENSES.txt`](https://github.com/yt-dlp/yt-dlp/blob/master/THIRD_PARTY_LICENSES.txt) 里；**同一份文件也随安装包附带**，在 `.app` 的 `Contents/Resources/bin/yt-dlp_macos/_internal/THIRD_PARTY_LICENSES.txt`，其中包含 GPLv3 的全文。
+- **源码获取**：
+  - yt-dlp 本身：<https://github.com/yt-dlp/yt-dlp>，和安装包里那份对应的是同名的发布标签（`https://github.com/yt-dlp/yt-dlp/releases/tag/<.tag 里的版本号>`，该页面上也有源码包 `yt-dlp.tar.gz`）。
+  - 打包进去的第三方组件：上游在 `THIRD_PARTY_LICENSES.txt` 开头说明，源码可从各原项目获取（文件里列了每个项目的网址）；如果获取不到，yt-dlp 的维护者会按许可证义务提供，联系 maintainers@yt-dlp.org。
+- 按 GPLv3，这个程序不附带任何担保；你可以按 GPLv3 的条款自由使用、修改和再分发它。
+
 ---
 
 ## 2. 运行时下载的组件
 
-### yt-dlp
+### yt-dlp 的新版本
 
-- 来源：<https://github.com/yt-dlp/yt-dlp>。
-- 许可证：Unlicense（公有领域，原文见第 4.5 节）。
-- **不在安装包里**：第一次抓字幕时，应用从 yt-dlp 官方的 GitHub 发布页下载当时最新的 macOS 版本，校验 sha256 后存到本机数据目录（`~/Library/Application Support/youtube-shadow-reading/bin/yt-dlp`）。EchoMate 只是在本机调用它来获取字幕。
+- 安装包里已经带着一份 yt-dlp（见 1.7 节）。因为 YouTube 改版后旧版会抓不到字幕，应用最多每 7 天向 yt-dlp 官方的 GitHub 发布页（<https://github.com/yt-dlp/yt-dlp/releases>）检查一次；有新版时下载当时最新的 `yt-dlp_macos.zip`，校验 sha256 后存到本机数据目录（`~/Library/Application Support/youtube-shadow-reading/bin/yt-dlp_macos/`），之后用两份里版本新的那个。
+- 下载下来的和安装包里带的是同一种发布文件，来源、许可证（GPLv3+）和源码获取方式都和 1.7 节相同。这一份是由你的电脑直接从上游下载的，不经过 EchoMate 的作者。
 
 ---
 
@@ -418,9 +431,9 @@ support library is itself covered by the above license.
    limitations under the License.
 ```
 
-### 4.5 The Unlicense（fast-sha256、yt-dlp）
+### 4.5 The Unlicense（fast-sha256、yt-dlp 的源码）
 
-以下是 `fast-sha256` 包里的 LICENSE 原文；yt-dlp 使用同一份 Unlicense。
+以下是 `fast-sha256` 包里的 LICENSE 原文；yt-dlp 的源码使用同一份 Unlicense。⚠️ 安装包里带的 yt-dlp **可执行文件**不是按它授权的，而是 GPLv3+，见 1.7 节。
 
 ```text
 This is free and unencumbered software released into the public domain.

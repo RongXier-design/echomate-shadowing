@@ -9,7 +9,7 @@ const ROOT = resolve(import.meta.dirname, '../..')
  * 这次启动的应用**到底找不找得到** yt-dlp（2026-11-07）。
  *
  * ⚠️ 用的是主进程自己那套候选解析（`findYtDlpPath`），不是手写一个
- * `existsSync('resources/bin/yt-dlp')`：候选顺序哪天变了（比如 `YTDLP_PATH`
+ * `existsSync('resources/bin/yt-dlp_macos')`：候选顺序哪天变了（比如 `YTDLP_PATH`
  * 的优先级、或者 userData/bin 那条），手写的判据会和应用漂开——
  * 于是这条用例要么该跑的时候跳过了，要么该跳过的时候红了。
  *
@@ -79,8 +79,8 @@ test.describe('词典不在时', () => {
 /**
  * ⚠️ **没有开发期那份二进制就跳过**（2026-11-07，Xixi 在新 MacBook 上发现）。
  *
- * M1 之后 yt-dlp 既不随包带也不随仓库带，`resources/bin/yt-dlp` 要靠
- * `npm run fetch:ytdlp` 下下来——**新机器上没有它是正常状态**（§4.1 / §4.6），
+ * yt-dlp 不随仓库带（安装包里带的那份是打包时才放进去的），开发期的
+ * `resources/bin/yt-dlp_macos/` 要靠 `npm run fetch:ytdlp` 下下来——**新机器上没有它是正常状态**，
  * 自检栏那一行会如实显示「未下载（第一次抓字幕时会自动下载）」。
  * 在那种机器上照旧断言"可调用"，红的是环境、不是产品。
  *
@@ -90,10 +90,11 @@ test.describe('词典不在时', () => {
  * 而它是「窗口 / IPC / SQLite / yt-dlp 这条地基通不通」里的最后一环。
  *
  * ⚠️ 也**不许**为了让它变绿就在测试里自动下载（Xixi 2026-11-07 定）：
- * 跑一次离线套件顺手发 37MB 的网络请求，违背红线 ②。
+ * 跑一次离线套件顺手发 54MB 的网络请求，违背红线 ②。
  *
- * 跳过时丢掉的那一点覆盖在哪补着：「未下载」那个界面状态由打包层钉着
- * （`tests/packaged/ytdlp.spec.ts:143`，`check-ytdlp-missing` + 「下载」按钮）。
+ * ⚠️ 跳过时丢掉的那一点覆盖**现在没有别处补**：「未下载」那个界面状态以前由打包层钉着，
+ * v2.1.1 把 yt-dlp 打回包里之后，打包版里再也造不出"没有 yt-dlp"，那条用例跟着没了。
+ * 这个状态只在开发期出现。
  */
 test('yt-dlp 二进制可调用', async ({ window }) => {
   if (DEV_YTDLP === null) {
@@ -101,13 +102,13 @@ test('yt-dlp 二进制可调用', async ({ window }) => {
     // 不自己说一声的话，"少跑了一条"和"这条本来就不存在"在终端上长得一样。
     console.warn(
       `[跳过]「yt-dlp 二进制可调用」：找不到 yt-dlp（YTDLP_PATH 没设、` +
-        `${ROOT}/resources/bin/yt-dlp 不在）。M1 之后这是正常状态，要它的话跑 npm run fetch:ytdlp。`,
+        `${ROOT}/resources/bin/yt-dlp_macos 不在）。这是正常状态，要它的话跑 npm run fetch:ytdlp。`,
     )
   }
   test.skip(
     DEV_YTDLP === null,
-    `找不到 yt-dlp（YTDLP_PATH 没设、${ROOT}/resources/bin/yt-dlp 不在）——` +
-      `M1 之后这是正常状态，要它的话跑 npm run fetch:ytdlp`,
+    `找不到 yt-dlp（YTDLP_PATH 没设、${ROOT}/resources/bin/yt-dlp_macos 不在）——` +
+      `这是正常状态，要它的话跑 npm run fetch:ytdlp`,
   )
 
   const row = window.locator('[data-testid="check-ytdlp"]')

@@ -41,7 +41,8 @@ export function registerLookupIpc(
   llm: LlmAccess,
 ): { dictService: DictService } {
   /*
-    ⚠️⚠️ **这是全工程唯一读 `process.resourcesPath` 的地方。**
+    ⚠️⚠️ **这是词典这一侧唯一读 `process.resourcesPath` 的地方。**
+    （全工程另外只有一处：index.ts 里把包内 yt-dlp 的目录交给 provisioner，同样是参数注入。）
 
     M2-2 刻意把 `dictPathCandidates` 的 resourcesPath 做成参数，就为了让"候选怎么构成"
     能在单测里正面验（M1 破坏验证第 ⑥ 条：那个全局量在 dev 和单测里是 `undefined`，
@@ -174,7 +175,7 @@ export function registerLookupIpc(
 
     流式解词的**词形折叠**要问同一本词典（`DictService extends LemmaResolver`），
     而上面那行 `createDictService({ resourcesPath: process.resourcesPath })` 是
-    **全工程唯一**读 resourcesPath 的地方，不能为了解词再开一个口子——
+    词典**唯一**读 resourcesPath 的地方，不能为了解词再开一个口子——
     各开一个的话就有两条路径候选逻辑，而其中一条只有打包版才走得到（§2.4）。
     所以这里返回实例，由 index.ts 转交给 registerExplainIpc。
   */

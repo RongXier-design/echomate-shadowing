@@ -19,8 +19,8 @@ import { runShutdown } from './services/shutdown'
 import { flushStudy, registerStudyLifecycle, type StudyLifecycle } from './services/study-lifecycle'
 import { LlmAccess } from './services/llm/access'
 import { serveRenderer, type RendererServer } from './services/renderer-server'
-import { ytDlpVersion } from './services/ytdlp'
-import { createYtDlpProvisioner } from './services/ytdlp-provision'
+import { bundledBinDir, ytDlpVersion } from './services/ytdlp'
+import { createYtDlpProvisioner, prewarmYtDlp } from './services/ytdlp-provision'
 import { createCaptionsSource } from './services/captions-source'
 
 // E2E 测试用独立 userData 目录，避免污染真实数据库（见 tests/e2e）。
@@ -44,23 +44,33 @@ function registerIpc(): { dictService: DictService } {
   const llm = new LlmAccess(app.getPath('userData'))
 
   /*
-    v2.1-M1：yt-dlp 不再随包带，第一次抓字幕时下到 userData/bin（§4.6）。
+    yt-dlp：安装包里带一份（Contents/Resources/bin），后台更新下到 userData/bin，
+    用两份里新的那个（v2.1.1，见 services/ytdlp.ts 的候选顺序）。
+
+    ⚠️ 包里那份的目录**只在打包版里传**：开发期 process.resourcesPath 指向 Electron
+    自己的 Resources，和我们的包没有关系；开发期走的是 cwd()/resources/bin。
 
     ⚠️ **只造一个实例**，同时交给 captions source 和 IPC 层。
-    provisioner 的单飞是实例级的，各造一个的话两个入口就各下一份 37MB，
+    provisioner 的单飞是实例级的，各造一个的话两个入口就各下一份 54MB，
     而且两份都往同一个目标改名。
   */
   const ytdlp = createYtDlpProvisioner(
     join(app.getPath('userData'), 'bin'),
     process.env,
     ytDlpProgressSink(() => mainWindow),
+    app.isPackaged ? bundledBinDir(process.resourcesPath) : undefined,
   )
   registerYtDlpIpc(ytdlp)
+  /*
+    启动后在后台把 yt-dlp 跑热，并在到期时检查一次更新，别等用户第一次贴链接时才开始。
+    晚 1.5 秒再动：让窗口先出来，不和启动抢资源。理由和边界见 prewarmYtDlp 的注释。
+  */
+  setTimeout(() => void prewarmYtDlp(ytdlp), 1500)
   registerCaptionsIpc(() => db, llm, createCaptionsSource(process.env, ytdlp))
   const { dictService } = registerLookupIpc(() => db, llm)
   /*
     v2.1-M3-3 流式 AI 解词。**和查词共用同一个 dictService**（词形折叠要问它），
-    理由见 ipc/lookup.ts 结尾那段：resourcesPath 只许读一个地方。
+    理由见 ipc/lookup.ts 结尾那段：词典的 resourcesPath 只许读一个地方。
 
     ⚠️ 这里拿到的 runner 要接到窗口的生命周期上（见 createWindow 里的 abortAll）。
   */
@@ -90,12 +100,10 @@ function registerIpc(): { dictService: DictService } {
   /*
     yt-dlp 版本要起子进程（约 6 秒），单独一条通道，结果缓存。
 
-    ⚠️ v2.1-M1 **行为变了**（签名没变）：以前找不到二进制时 `resolveYtDlpPath()`
-    会抛，这里 catch 成 `null`，自检栏据此画一个红叉。而现在"还没下载"是
-    **正常的首次状态**，红叉是在冤枉它。所以：
+    找不到（开发期没跑过 `npm run fetch:ytdlp`）不是"装坏了"，所以：
       · 找不到 → 不起子进程，直接 `null`，自检栏显示「未下载」+「下载」按钮；
       · 找到了但跑不起来 → 还是 `null`，那才是真的坏了。
-    两者在这条通道上长得一样，分辨靠 `ytdlp:status` 的 `state`（§4.3）。
+    两者在这条通道上长得一样，分辨靠 `ytdlp:status` 的 `state`。
 
     缓存只缓存**成功**的结果：缓存 null 的话，下载完成后自检栏会一直说没有，
     直到重开应用。
@@ -400,7 +408,7 @@ app.whenReady().then(async () => {
    * 看不出是数据没补，还会让人以为搜索本身坏了。
    *
    * 放在这里（不是开库那一步）是因为它要**词典**，而词典实例的唯一出处是
-   * `registerLookupIpc`（全工程唯一读 resourcesPath 的地方，见那边的注释）。
+   * `registerLookupIpc`（词典唯一读 resourcesPath 的地方，见那边的注释）。
    * 空库 / 已经补过的库只花一条 `WHERE search_text IS NULL` 的 SELECT。
    */
   if (db) {

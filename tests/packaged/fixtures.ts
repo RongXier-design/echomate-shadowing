@@ -25,15 +25,14 @@ import { unhover } from '../unhover'
  *      （没有 asar、渲染进程从 out/ 直接读、resources 就在 cwd 底下）。
  *
  *   2. **cwd 设成 '/'，并清掉 YTDLP_PATH。**
- *      `ytDlpCandidates` 的候选是：环境变量 → `userData/bin` → `cwd()/resources/bin`。
- *      在项目目录里启动的话，cwd 那一条永远兜得住，于是
- *      "首次下载"这条路根本走不到——装到 /Applications 的应用 cwd 是 '/'，
- *      那里什么都没有。
+ *      `ytDlpCandidates` 的候选是：环境变量 → userData 里下载的 / 包里带的（取新的）
+ *      → `cwd()/resources/bin`。在项目目录里启动的话，cwd 那一条永远兜得住，
+ *      YTDLP_PATH 更是排在最前——有这两样在，**"包里那份到底能不能用"就验不到了**：
+ *      extraResources 没打进去、主进程没去 resourcesPath 找，应用都照样有 yt-dlp 可用。
+ *      装到 /Applications 的应用 cwd 是 '/'，那里什么都没有。
  *
- *      ⚠️ v2.1-M1 起这一条的**含义变了**。以前它防的是"extraResources 打没打进去
- *      验不到"；现在包里根本不带 yt-dlp（TDD §4.6），它防的是
- *      **"第一次启动还没下载"这个状态在打包层造不出来**。
- *      少了它，`ytdlp:status` 永远是 ready，tests/packaged/ytdlp.spec.ts 整组失去意义。
+ *      （这一条的含义跟着产品变过两次：v2 防"extraResources 打没打进去验不到"；
+ *      v2.1 包里不带了，防的是"还没下载这个状态造不出来"；v2.1.1 又带回来，回到第一种。）
  */
 
 const ROOT = resolve(import.meta.dirname, '../..')
@@ -104,7 +103,7 @@ interface Options {
    */
   fakeMic: boolean
   /**
-   * yt-dlp 的下载源换成一个**本地 http server**（v2.1-M1 §4.5 用例 ④⑤）。
+   * yt-dlp 的下载源换成一个**本地 http server**（手动更新那几条用例）。
    *
    * 和 `SHADOW_FAKE_LLM` / `SHADOW_FAKE_DICT` 是同一类旋钮：它一设上，
    * provisioner 就不是真实网络出口了，所以网络闸不拦它（见 no-network.ts
@@ -161,7 +160,7 @@ export async function launchPackaged(
   }
 
   // ⚠️ 这一条是这个文件存在的一半理由，理由见文件头第 2 点。
-  // 有它在，yt-dlp 永远从环境变量来，"还没下载"这个状态就造不出来。
+  // 有它在，yt-dlp 永远从环境变量来，包里那份有没有、能不能用就验不到了。
   delete env.YTDLP_PATH
 
   if (fixtureCaptions === null) delete env.SHADOW_FIXTURE_CAPTIONS

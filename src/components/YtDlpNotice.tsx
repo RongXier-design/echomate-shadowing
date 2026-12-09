@@ -3,7 +3,12 @@ import type { AppErrorCode, YtDlpProgress } from '@shared/types'
 import { useCaptionsStore } from '../store/captions'
 
 /**
- * yt-dlp 首次下载的提示条（v2.1-M1 §4.4）。
+ * yt-dlp 下载的提示条（v2.1-M1 §4.4）。
+ *
+ * ⚠️ v2.1.1 起安装包里带着 yt-dlp，**装好的应用里正常情况下见不到这一条**：
+ * 后台更新不推进度、失败也不说（见 ytdlp-provision.ts 的 checkForUpdate）。
+ * 它只在"抓字幕时手里一份都没有"的时候出现——开发期没跑过 `npm run fetch:ytdlp`，
+ * 或者包里那份被弄丢了。所以进度那句不再说"只需要一次"。
  *
  * ## 为什么单独一个组件，不挤进 TranscriptPanel 那条通用 alert
  *
@@ -81,7 +86,7 @@ export function YtDlpNotice() {
         : Math.min(100, Math.round((progress.receivedBytes / progress.totalBytes) * 100))
     return (
       <p className="note" data-testid="ytdlp-progress" data-pct={pct ?? ''}>
-        正在下载字幕工具 yt-dlp（第一次使用需要，约 37 MB）… {sizeText(progress)}
+        正在下载最新版的字幕工具 yt-dlp（约 54 MB）… {sizeText(progress)}
       </p>
     )
   }

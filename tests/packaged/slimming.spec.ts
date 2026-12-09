@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, findPackagedApp, readAsarHeader, test } from './fixtures'
 
@@ -304,54 +304,82 @@ test('运行时依赖是从 .app 里面解析出来的，不是从仓库的 node
   }
 })
 
-test.describe('第 4 刀：包里不带 yt-dlp（v2.1-M1）', () => {
-  /**
-   * 37 MB，整个瘦身里**单个最大的一块**。
-   *
-   * 理由在 TDD §4.6：**抓 YouTube 字幕本来就要联网**，所以随包带一份种子
-   * 换不来任何离线能力——它只能让"要联网的那件事"在没网时失败得早一点，
-   * 而那件事无论如何都做不成。真正需要离线可用的是回播已缓存的视频，
-   * 而那条路完全不碰 yt-dlp。
-   *
-   * ⚠️ 所以这一刀的"功能还在"那一半**不在这个文件里**：
-   * 它是 `tests/packaged/ytdlp.spec.ts` 整组（第一次启动照常能用、
-   * 缓存视频照常回播、下载流程跑得完）。那一组红了的话，这一刀就是错的。
-   */
-  test('Resources/bin 整个不在包里了', () => {
-    const binDir = join(APP, 'Contents/Resources/bin')
+/** 包里那份 yt-dlp：`Contents/Resources/bin/yt-dlp_macos/`（文件夹版） */
+const YTDLP_DIR = join(APP, 'Contents/Resources/bin/yt-dlp_macos')
+const YTDLP_EXE = join(YTDLP_DIR, 'yt-dlp_macos')
 
+test.describe('第 4 刀收回：yt-dlp 重新打进包里（v2.1.1）', () => {
+  /**
+   * v2.1-M1 把 yt-dlp 从包里拿掉（当时 37 MB，整个瘦身里单个最大的一块），这里原来
+   * 盯的是"它不在包里"。v2.1.1 **推翻了那个决定**，理由在 electron-builder.yml 的
+   * extraResources 那段：不带的话，全新安装后第一次贴链接要等下载 + 首次运行约 34 秒，
+   * 而且 GitHub 连不上时第一步就走不下去。打进包之后首次使用只剩预热。
+   *
+   * 所以这一组反过来了，仍然是成对断言：「它在包里」**和**「它真的跑得起来、
+   * 应用一启动用的就是它」。只验前半句的话，可执行位丢了、`_internal/` 少带了东西、
+   * 签名那一步把它弄坏了，都照样绿。
+   */
+  test('文件夹版在包里：可执行位、版本号文件、Python 运行时都在', () => {
     expect(
-      existsSync(binDir),
-      `Contents/Resources/bin 还在包里（${existsSync(binDir) ? `${(bytes(binDir) / 1e6).toFixed(1)} MB` : ''}）。` +
-        '多半是 electron-builder.yml 里 **`resources/bin` 那段 extraResources** 被加回来了。\n' +
-        '⚠️ 别和 `resources/dict` 那段搞混：v2.1-M2 为了随包带词典，' +
-        'extraResources 本身是**回来了的**（dict.db 不能进 asar，§5.2），' +
-        '但 bin 那段仍然不许回来。\n' +
-        '⚠️ 它在的后果不只是胖 37 MB：`ytDlpCandidates` 里**已经没有** ' +
-        'resourcesPath 这个候选了，所以包里这份**谁也不会去读**——' +
-        '纯粹是 37 MB 的死重。',
-    ).toBe(false)
+      existsSync(YTDLP_EXE),
+      `${YTDLP_EXE} 不在包里。多半是打包前没跑 npm run fetch:ytdlp ` +
+        '（scripts/check-ytdlp-bundle.mjs 本该拦住），或者 electron-builder.yml 里 ' +
+        '`resources/bin/yt-dlp_macos` 那段 extraResources 被删了。',
+    ).toBe(true)
+    // 可执行位：丢了就是"抓字幕永远 EACCES"，而文件明明在
+    expect(statSync(YTDLP_EXE).mode & 0o111, 'yt-dlp_macos 的可执行位丢了').toBeGreaterThan(0)
+
+    // 版本号文件：应用靠它判断包里这份和后来下载的那份谁新（ytdlp.ts 的 readYtDlpTag）
+    const tag = readFileSync(join(YTDLP_DIR, '.tag'), 'utf8').trim()
+    expect(tag, '.tag 的内容不像 yt-dlp 的版本号').toMatch(/^\d{4}\.\d{2}\.\d{2}/)
+
+    // 文件夹版的另一半：Python 运行时。少了它可执行文件在也跑不起来
+    for (const part of ['_internal/Python', '_internal/Python.framework', '_internal/base_library.zip']) {
+      expect(existsSync(join(YTDLP_DIR, part)), `包里少了 ${part}`).toBe(true)
+    }
+
+    // 带的是文件夹版，不是 v2 那种单文件（每次启动 6～22 秒）
+    expect(existsSync(join(APP, 'Contents/Resources/bin/yt-dlp'))).toBe(false)
   })
 
   /**
-   * 候选里**真的没有** `resourcesPath/bin` 了。
+   * ⚠️ **真的跑一次**。打包会给整个 bundle 重新签名，而这份 yt-dlp 是刻意不逐个重签的
+   * （`signIgnore`，理由见 electron-builder.yml）——"拷进去了"和"拷进去之后还跑得起来"
+   * 是两件事，后者只有跑了才知道。
    *
-   * 这条和上面那条不是重复：上面验的是"包里没有这个文件"，这条验的是
-   * "代码也不再去那儿找"。两件事都得成立——只验前者的话，哪天 extraResources
-   * 被加回来，代码那边会照旧捡到一份，于是**首次下载这条路在打包版里永远走不到**，
-   * 而三层测试全绿（它们都靠 `YTDLP_PATH`）。
-   *
-   * ⚠️ 这是在**主进程里**问的，不是在 Node 里 require 一遍源码：
-   * 要验的是打包产物里那份代码的行为。
+   * 超时给 120 秒：新文件第一次运行要被系统扫一遍，实测最长 24 秒。
+   * 这一次也顺带把它跑热，后面的用例问版本号时就是 0.4 秒。
    */
-  test('主进程在打包版里真的找不到它（候选里没有 resourcesPath）', async ({ window }) => {
+  test('包里那份真的跑得起来，报的版本和 .tag 一致', () => {
+    const tag = readFileSync(join(YTDLP_DIR, '.tag'), 'utf8').trim()
+    // cwd 设成 '/'：和装到 /Applications 后被应用拉起时一样，不靠项目目录里的任何东西
+    const run = spawnSync(YTDLP_EXE, ['--version'], { encoding: 'utf8', timeout: 120_000, cwd: '/' })
+
+    expect(run.status, `yt-dlp --version 没跑起来：${run.error ?? run.stderr}`).toBe(0)
+    expect(run.stdout.trim()).toBe(tag)
+  })
+
+  /**
+   * 代码这一侧：**第一次启动、userData 里什么都没有**，状态就是 ready，路径在 .app 里面。
+   *
+   * 这条和上面两条不是重复：上面验"文件在、能跑"，这条验"应用真的去那儿找"。
+   * 候选里漏了包里那份的话，文件白带了 129 MB，而应用照旧第一次要下载。
+   *
+   * ⚠️ 是在**主进程里**问的：要验的是打包产物里那份代码的行为。
+   * fixtures 已经清掉 YTDLP_PATH、cwd 设成 '/'，所以这里命中的只可能是包里那份。
+   */
+  test('第一次启动就是 ready，用的是包里那份，userData 里什么都没下', async ({
+    window,
+    userDataDir,
+  }) => {
     const status = await window.evaluate(() => globalThis.window.api.ytdlpStatus())
 
     expect(
       status,
-      '第一次启动时 yt-dlp 不该是 ready。要么包里还带着它，' +
-        '要么 ytDlpCandidates 里又把 resourcesPath 那个候选加回去了。',
-    ).toMatchObject({ state: 'missing', path: null })
+      '第一次启动时 yt-dlp 应该已经 ready。要么包里没带上，' +
+        '要么 index.ts 没把 process.resourcesPath/bin 交给 provisioner。',
+    ).toMatchObject({ state: 'ready', path: YTDLP_EXE })
+    expect(existsSync(join(userDataDir, 'bin', 'yt-dlp_macos'))).toBe(false)
   })
 })
 
@@ -364,23 +392,35 @@ test.describe('第 4 刀：包里不带 yt-dlp（v2.1-M1）', () => {
  * 同一个包两套数差约 5%（M0 之后：du **302.7 MiB** / 访达 **317.2 MB**）。
  *
  * 把两套数混起来不是"差 5%"这么轻——**350 MB 十进制只相当于 333.8 MiB**，
- * 按 MiB 判会凭空多放出 16 MiB 的预算，而 M2 的词典正要在这点余量里找位置。
+ * 按 MiB 判会凭空多放出 16 MiB 的预算。
  * 所以断言走 MB，报错信息里把 MiB 一起写上，省得对账时还要换算。
  *
+ * ## ⚠️ v2.1.1 之后分成两条线
+ *
+ * yt-dlp 重新打进包（文件夹版，约 129 MB），整个 .app 从 284 MB 到了 414 MB（2026-12-09 实测），
+ * **PRD §9.4 那条"整个 .app 350MB"守不住了**——这是那个决定明码标价的代价
+ * （见 electron-builder.yml 的 extraResources）。没有把 350 直接改成一个更大的数，
+ * 因为那样等于给其余部分凭空放出一百多 MB 的预算，瘦身那几刀回潮了也看不出来。分开量：
+ *
+ *   · **yt-dlp 以外的部分仍然守 350 MB**：原来那条预算的纪律原样留着；
+ *   · **yt-dlp 这一块单独一条 150 MB**：上游的文件夹版现在约 129 MB，留一点长大的余量。
+ *     它超了要回来看的是"上游往里加了什么"，不是我们的代码。
+ *
  * 这是**预算**，不是某一次的实测值：它该在超预算时红，而不该在"又省了 5MB"时
- * 要人回来改数字。M1 拿掉包里的 yt-dlp（−37 MB）、M2 塞进词典（+?），
- * 都在这条线以内折腾；真要抬高这条线，得先改 PRD §9.4。
+ * 要人回来改数字。
  */
-test('整个 .app 在 350MB 预算之内（访达口径）', () => {
-  const mb = bytes(APP) / 1e6
+test('yt-dlp 以外的部分在 350MB 预算之内，yt-dlp 这一块在 150MB 之内（访达口径）', () => {
+  const total = bytes(APP) / 1e6
+  const ytdlp = bytes(join(APP, 'Contents/Resources/bin')) / 1e6
+  const rest = total - ytdlp
 
   // du 只拿来在报错信息里一起写出来，不参与判定
   const du = spawnSync('du', ['-sk', APP], { encoding: 'utf8' })
   const mib = du.status === 0 ? Number(du.stdout.split('\t')[0]) / 1024 : bytes(APP) / MiB
+  const detail =
+    `.app 现在 ${total.toFixed(1)} MB（访达口径）/ ${mib.toFixed(1)} MiB（du -sk），` +
+    `其中 yt-dlp ${ytdlp.toFixed(1)} MB、其余 ${rest.toFixed(1)} MB`
 
-  expect(
-    mb,
-    `.app 现在 ${mb.toFixed(1)} MB（访达口径）/ ${mib.toFixed(1)} MiB（du -sk），` +
-      `超出 PRD §9.4 的 350MB 预算`,
-  ).toBeLessThan(350)
+  expect(rest, `${detail}。yt-dlp 以外的部分超出了 PRD §9.4 的 350MB 预算`).toBeLessThan(350)
+  expect(ytdlp, `${detail}。包里的 yt-dlp 超出了 150MB，看看上游的文件夹版长了什么`).toBeLessThan(150)
 })
