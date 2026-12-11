@@ -214,7 +214,61 @@ export function stripNonSpeech(raw: RawToken[]): RawToken[] {
 }
 
 /**
- * 把 cues 摊平成带时间的 token 流；无词级时间时退化为整条 cue 一个 token。
+ * 一行字幕里的"词"：非语音标记（`[music]`、`(laughs)`、`♪ … ♪`）整个算一个，
+ * 它们中间可能有空格，不能按空白拆开。
+ *
+ * 括号后面紧跟着的标点（`[I chose].`）一起吃进来：那样它就不是一个干净的标记，
+ * 不会被剔掉。人工字幕里这种多半是作者补的一句话，剔掉的话只剩一个孤零零的句点。
+ */
+const LINE_WORD = /\[[^\]]*\][.,!?;:…"']*|\([^)]*\)[.,!?;:…"']*|♪[^♪]*♪|\S+/g
+
+/**
+ * 没有词级时间的一行字幕，在**行中间**的句末和非语音标记处拆成几段（v7）。
+ *
+ * 为什么要拆：人工字幕没有词级时间，原先整行是一个 token，R1 只看得见行尾。
+ * 有的人工字幕是一句一行，那没问题；但也有**按秒数硬切**的（实测一个 vlog：
+ * 每行 4～5 秒、77% 的行中间有句号、行尾几乎都是半句话），
+ * 于是 R1 一刀都切不出来，R3 又因为行与行首尾相接、没有停顿而切不动，
+ * 结果是 100 多个词一个单元。
+ *
+ * 怎么拆：
+ *   · 句末——和 R1 是**同一个判断**（`endsSentenceText`），排除 `p.m.`、`Dr.` 这类假句末；
+ *   · 非语音标记——单独成一段，交给 `stripNonSpeech` 剔掉，它占的时间自然变成停顿。
+ * 每段的起点时间按它在这一行里的**字符位置**等比例估算。这是估的，
+ * 所以只在要切的地方估：行中间没有句末、没有标记的行原样一个 token，和以前逐字相同。
+ *
+ * 人工字幕的 cue 有两种样子，都走这里：没有 `words`（库里读回来的），
+ * 或者 `words` 只有一项、文本是整行（parseJson3 刚解析出来的）。
+ */
+function splitLine(text: string, startMs: number, endMs: number): RawToken[] {
+  const whole: RawToken = { text, startMs, rawEndMs: endMs }
+  const words = [...text.matchAll(LINE_WORD)].map((m) => ({ text: m[0], offset: m.index ?? 0 }))
+  if (words.length < 2) return [whole]
+
+  const isMarker = (w: string) => NON_SPEECH_ONE.test(w)
+  const pieces: { words: string[]; offset: number }[] = [{ words: [words[0].text], offset: words[0].offset }]
+  for (let i = 1; i < words.length; i++) {
+    const prev = words[i - 1].text
+    const cur = words[i]
+    const boundary = isMarker(prev) || isMarker(cur.text) || endsSentenceText(prev, cur.text)
+    if (boundary) pieces.push({ words: [cur.text], offset: cur.offset })
+    else pieces[pieces.length - 1].words.push(cur.text)
+  }
+  if (pieces.length === 1) return [whole]
+
+  const span = endMs - startMs
+  const len = text.length || 1
+  const startOf = (offset: number) => startMs + Math.round((span * offset) / len)
+  return pieces.map((p, i) => ({
+    text: p.words.join(' '),
+    startMs: startOf(p.offset),
+    rawEndMs: i + 1 < pieces.length ? startOf(pieces[i + 1].offset) : endMs,
+  }))
+}
+
+/**
+ * 把 cues 摊平成带时间的 token 流；无词级时间时每行字幕是一个 token
+ * （行中间有句末或非语音标记时拆成几段，见 splitLine）。
  * 导出是为了能单独测"滚动窗口下的静音估计"——断句质量整个建立在它之上。
  */
 export function toTokens(cues: Cue[]): Token[] {
@@ -225,14 +279,12 @@ export function toTokens(cues: Cue[]): Token[] {
     if (cue.words && cue.words.length > 0) {
       cue.words.forEach((w, i) => {
         const next = cue.words![i + 1]
-        raw.push({
-          text: w.text,
-          startMs: w.startMs,
-          rawEndMs: next ? next.startMs : cue.endMs,
-        })
+        // 人工字幕解析出来也带 words，只是只有一项、文本是整行：同样要拆（见 splitLine）。
+        // 真正的词级时间每项一个词，splitLine 原样还回来
+        raw.push(...splitLine(w.text, w.startMs, next ? next.startMs : cue.endMs))
       })
     } else {
-      raw.push({ text: cue.text, startMs: cue.startMs, rawEndMs: cue.endMs })
+      raw.push(...splitLine(cue.text, cue.startMs, cue.endMs))
     }
   }
 
@@ -338,21 +390,36 @@ const wordsOf = (part: Token[]) => part.reduce((n, t) => n + t.words, 0)
  * 分号例外：它没有这些假阳性，直接算结句。
  */
 function endsSentence(tok: Token, next: Token | undefined): boolean {
-  const raw = tok.text.trim()
+  return endsSentenceText(tok.text, next?.text)
+}
+
+/**
+ * `endsSentence` 的纯文本版：`text` 是句末那一段（一个词，或整行字幕），`nextText` 是紧跟着的文本。
+ * splitLine 拆一行字幕时也用它，两处对"什么算句末"必须是同一个答案。
+ *
+ * 缩写表只看 `text` 的**最后一个词**：整行字幕是一个 token 时，
+ * 拿整行去查缩写表永远查不到（"…by 6 p.m." 会被当成句末）。
+ *
+ * 姓名缩写（单个字母 + 点）**只在 `text` 本身就是一个词时**才判：
+ * 整行字幕的行尾是 "…the HP OmniBook X." 或 "Like I..." 时，那多半就是句末，
+ * 按姓名缩写否掉会把两句话并成一句（实测一个 vlog 里有这两处）。
+ */
+function endsSentenceText(text: string, nextText: string | undefined): boolean {
+  const raw = text.trim()
   if (!SENTENCE_PUNCT.test(raw)) return false
 
-  const body = core(raw)
+  const body = core(raw.split(/\s+/).pop() ?? raw)
   if (/;$/.test(body)) return true
 
-  if (next) {
-    const n = core(next.text)
+  if (nextText !== undefined) {
+    const n = core(nextText)
     if (!/^[A-Z0-9]/.test(n)) return false
   }
 
   const withoutTail = body.replace(/[.!?…]+$/, '')
   const key = withoutTail.replace(/\./g, '').toLowerCase()
   if (ABBREVIATIONS.has(key)) return false
-  if (/^[A-Za-z]$/.test(withoutTail)) return false
+  if (!/\s/.test(raw) && /^[A-Za-z]$/.test(withoutTail)) return false
 
   return true
 }
