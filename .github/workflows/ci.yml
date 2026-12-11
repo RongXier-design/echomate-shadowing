@@ -1,0 +1,49 @@
+# 每次推送到 main、每次开 PR / 往 PR 里推新提交时，在 GitHub 的 Linux 机器上跑一遍：
+#   · 类型检查（npm run typecheck）
+#   · 单元测试（npm test，全部离线，vitest.config.ts 里开着网络闸）
+#
+# 端到端测试不在这里跑：它们要启动真正的 Electron 窗口，在 CI 上配起来麻烦、也慢，
+# 继续在本地跑（README「端到端测试怎么跑」）。
+#
+# 只是显示结果（PR 页面上的绿勾 / 红叉），不拦合并：仓库没有设"必须通过才能合并"。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# 同一个 PR 连着推了几次，只跑最新那次，前面没跑完的取消掉
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# 只读代码，不需要往仓库写任何东西
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 类型检查 + 单元测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # 和本地开发用的 Node 大版本一致
+          node-version: 24
+          cache: npm
+
+      # --ignore-scripts：和本地一样不跑依赖包的安装脚本。
+      #   · better-sqlite3 自带各平台的预编译文件（prebuilds/linux-x64.node），不用现场编译；
+      #   · Electron 本体（一百多 MB）单元测试用不到，不下载。
+      - name: 安装依赖
+        run: npm ci --ignore-scripts
+
+      - name: 类型检查
+        run: npm run typecheck
+
+      - name: 单元测试
+        run: npm test
