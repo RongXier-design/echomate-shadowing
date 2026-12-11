@@ -169,9 +169,9 @@ describe('R0 · `>>` 在 token 中间的兜底', () => {
 })
 
 describe('R0 · 规则版本', () => {
-  it('升到 v6——不升的话老视频永远读到 `>>` 还在句子里的旧单元', () => {
-    expect(SEG_RULE_VERSION).toBe('v6')
-    expect(shadowSignature(DEFAULT_SHADOW_CONFIG).startsWith('v6:')).toBe(true)
+  it('至少升到 v6——不升的话老视频永远读到 `>>` 还在句子里的旧单元', () => {
+    expect(Number(SEG_RULE_VERSION.slice(1))).toBeGreaterThanOrEqual(6)
+    expect(shadowSignature(DEFAULT_SHADOW_CONFIG).startsWith(`${SEG_RULE_VERSION}:`)).toBe(true)
   })
 })
 

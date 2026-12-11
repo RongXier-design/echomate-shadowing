@@ -88,8 +88,12 @@ export function isDefaultShadowConfig(c: ShadowConfig): boolean {
  *            R2 句中标点前超过 minClauseWords 个词才切；
  *            R3 剩下仍 ≥ longSpanWords 的片段切在最大真实停顿处。
  *            无标点那条老路原样保留。
+ *   v6 → v7  没有词级时间的人工字幕，在**行中间**的句末和非语音标记处拆开
+ *            （segmenter.ts 的 splitLine，时间按字符位置估）。按秒数硬切的人工字幕
+ *            原先只能在行尾切，实测一个 vlog 第一句 104 个词；行内的 `[music]`
+ *            也随之剔掉。缩写判断改为只看最后一个词（整行 token 时原先查不到）。
  */
-export const SEG_RULE_VERSION = 'v6'
+export const SEG_RULE_VERSION = 'v7'
 
 /**
  * 一份参数的指纹，跟着断句结果一起存进 videos 表。

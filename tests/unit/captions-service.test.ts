@@ -833,7 +833,8 @@ describe('fetchCaptionsCached · v5 老库升级到 v6', () => {
     const sig = (db.prepare('SELECT segment_sig FROM videos').get() as { segment_sig: string })
       .segment_sig
     expect(sig).toBe(`${SEG_RULE_VERSION}:500`)
-    expect(sig.startsWith('v6:')).toBe(true)
+    // 至少升到 v6（之后的版本只会更大）
+    expect(Number(/^v(\d+):/.exec(sig)?.[1])).toBeGreaterThanOrEqual(6)
   })
 })
 

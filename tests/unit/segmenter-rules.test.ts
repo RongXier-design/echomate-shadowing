@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Cue } from '@shared/types'
-import { DEFAULT_SEGMENT_OPTIONS, segment } from '../../electron/main/services/segmenter'
+import { parseJson3 } from '../../electron/main/services/captions'
+import { DEFAULT_SEGMENT_OPTIONS, segment, toTokens } from '../../electron/main/services/segmenter'
 
 /**
  * v1 断句规则的验收。**只有这一条路**，不再按 punctuated 分岔。
@@ -343,5 +346,119 @@ describe('③ 非语音标记被剔除', () => {
     const timed = words.map((w, i) => ({ text: w, startMs: i * 400 }))
     const units = seg({ text: words.join(' '), startMs: 0, endMs: 2800, words: timed })
     expect(units.join(' ')).not.toContain('Applause')
+  })
+})
+
+describe('v7 人工字幕：行中间的句末和非语音标记也能切', () => {
+  /**
+   * 按秒数硬切的人工字幕：句号在行中间、行尾是半句话（实测一个 vlog 77% 的行是这样）。
+   * 原先整行一个 token，R1 只看得见行尾，切出过 104 个词的单元。
+   */
+  const chunked: Cue[] = [
+    {
+      text: "I'm waiting for my turn. Hello guys, happy Sunday and welcome to this weekly vlog. I",
+      startMs: 10_000,
+      endMs: 17_600,
+    },
+    { text: 'have such a busy week ahead. Not going to tell you where', startMs: 17_600, endMs: 21_200 },
+    { text: 'yet.', startMs: 21_200, endMs: 22_000 },
+  ]
+  const expected = [
+    "I'm waiting for my turn.",
+    'Hello guys, happy Sunday and welcome to this weekly vlog.',
+    'I have such a busy week ahead.',
+    'Not going to tell you where yet.',
+  ]
+
+  it('没有 words 的行（库里读回来的样子）在行中间的句号处切开', () => {
+    expect(seg(chunked)).toEqual(expected)
+  })
+
+  it('words 只有一项、文本是整行（parseJson3 解析出来的样子）结果一样', () => {
+    const withWords = chunked.map((c) => ({ ...c, words: [{ text: c.text, startMs: c.startMs }] }))
+    expect(seg(withWords)).toEqual(expected)
+  })
+
+  it('切点的时间按字符位置估：单元首尾相接、单调、落在原来那一行里', () => {
+    const units = segment(chunked)
+    expect(units[0].startMs).toBe(10_000)
+    for (let i = 1; i < units.length; i++) {
+      expect(units[i].startMs).toBeGreaterThan(units[i - 1].startMs)
+      expect(units[i].startMs).toBeGreaterThanOrEqual(units[i - 1].endMs)
+    }
+    // "I'm waiting for my turn." 约占第一行 30% 的字符 → 约 2.3 秒后结束
+    expect(units[1].startMs).toBeGreaterThan(11_800)
+    expect(units[1].startMs).toBeLessThan(12_800)
+  })
+
+  it('行中间的缩写不当句末："by 6 p.m. Happy Sunday" 不切', () => {
+    const units = seg(lineCue('Upload the video by 6 p.m. Happy Sunday, guys. I have a busy day.', 6000))
+    expect(units).toEqual(['Upload the video by 6 p.m. Happy Sunday, guys.', 'I have a busy day.'])
+  })
+
+  it('行尾的缩写同样不当句末（原先拿整行查缩写表，永远查不到）', () => {
+    const units = seg([lineCue('We have to upload it by 6 p.m.', 3000), { ...lineCue('Today is busy.', 2000), startMs: 3000, endMs: 5000 }])
+    expect(units).toEqual(['We have to upload it by 6 p.m. Today is busy.'])
+  })
+
+  it('行内的 [music] 剔掉，不出现在单元里', () => {
+    const units = seg([
+      { text: 'Feelings [music]', startMs: 114_500, endMs: 115_800 },
+      { text: 'hidden deep down.', startMs: 115_800, endMs: 117_600 },
+    ])
+    expect(units).toEqual(['Feelings hidden deep down.'])
+  })
+
+  it('行中间没有句末、没有标记的行原样一个 token（和 v6 逐字相同）', () => {
+    const line = 'have such a busy week ahead, but I thought it would be nice'
+    expect(toTokens([lineCue(line, 4000)]).map((t) => t.text)).toEqual([line])
+  })
+})
+
+describe('v7 真实的硬切人工字幕（tests/fixtures/manual-chunked-en.json3，一个 vlog 的前 25 行）', () => {
+  const cues = parseJson3(readFileSync(join(import.meta.dirname, '../fixtures/manual-chunked-en.json3'), 'utf8'))
+  const units = segment(cues)
+
+  it('第一句是 "I\'m waiting for my turn."，不再是 100 多个词', () => {
+    expect(units[0].text).toBe("I'm waiting for my turn.")
+  })
+
+  it('没有超长单元（原先最长 104 个词）', () => {
+    const longest = Math.max(...units.map((u) => u.text.split(/\s+/).length))
+    expect(longest).toBeLessThanOrEqual(35)
+  })
+
+  it('没有单元里还留着 [music]', () => {
+    expect(units.some((u) => /\[music\]/i.test(u.text))).toBe(false)
+  })
+
+  it('时间戳单调、不倒挂', () => {
+    for (const u of units) expect(u.endMs).toBeGreaterThanOrEqual(u.startMs)
+    for (let i = 1; i < units.length; i++) expect(units[i].startMs).toBeGreaterThanOrEqual(units[i - 1].endMs)
+  })
+})
+
+describe('v7 不该误伤的两种行尾（另一个人工字幕 vlog 里实测出来的）', () => {
+  const lines = (...texts: string[]): Cue[] =>
+    texts.map((text, i) => ({ text, startMs: i * 3000, endMs: (i + 1) * 3000 }))
+
+  it('整行以单个字母 + 句点结尾（"OmniBook X."）仍是句末，不当成姓名缩写', () => {
+    expect(seg(lines('This is the HP OmniBook X.', 'This is the laptop that I use every day.'))).toEqual([
+      'This is the HP OmniBook X.',
+      'This is the laptop that I use every day.',
+    ])
+  })
+
+  it('整行以 "I..." 结尾同样是句末', () => {
+    expect(seg(lines('Like I...', 'I am never going back there ever again.'))).toEqual([
+      'Like I...',
+      'I am never going back there ever again.',
+    ])
+  })
+
+  it('括号后面紧跟标点的是作者补的话，不剔掉（否则只剩一个孤零零的句点）', () => {
+    expect(seg(lines('I had completely forgotten what color [I chose].'))).toEqual([
+      'I had completely forgotten what color [I chose].',
+    ])
   })
 })
