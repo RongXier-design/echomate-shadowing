@@ -305,7 +305,35 @@ describe('listVideos 视频库列表', () => {
       durationMs: 754_000,
       lastOpenedAt: NOW + 5000,
       vocabCount: 0,
+      // v2.2：首屏「最近练过」要标字幕类型和句数
+      captionSource: 'auto',
+      unitCount: 1,
     })
+  })
+
+  /**
+   * 首屏那一行小字靠它区分"人工字幕"和"自动字幕，断句可能不准"（v2.2）。
+   * 库里的值不认识时宁可不写，也不猜一个。
+   */
+  it('字幕类型原样带出来；库里是 NULL 或不认识的值时是 null', () => {
+    saveCaptions(
+      db,
+      makeResult({
+        video: { videoId: 'mmmmmmmmmmm', url: 'u', title: 'manual one', durationMs: 1000 },
+        source: 'manual',
+      }),
+      NOW,
+      'v6:500',
+    )
+    seed(db, 'aaaaaaaaaaa', { createdAt: NOW + 1 })
+    seed(db, 'bbbbbbbbbbb', { createdAt: NOW + 2 })
+    db.prepare("UPDATE videos SET caption_source = NULL WHERE video_id = 'aaaaaaaaaaa'").run()
+    db.prepare("UPDATE videos SET caption_source = 'weird' WHERE video_id = 'bbbbbbbbbbb'").run()
+
+    const byId = new Map(listVideos(db).map((v) => [v.videoId, v.captionSource]))
+    expect(byId.get('mmmmmmmmmmm')).toBe('manual')
+    expect(byId.get('aaaaaaaaaaa')).toBeNull()
+    expect(byId.get('bbbbbbbbbbb')).toBeNull()
   })
 
   /**

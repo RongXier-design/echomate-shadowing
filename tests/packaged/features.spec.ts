@@ -24,7 +24,7 @@ import {
 const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 
 test.describe('打包后的应用 · 功能链路', () => {
-  test('抓字幕 → 断句 → 全文可点回切', async ({ window, userDataDir }) => {
+  test('抓字幕 → 断句 → 句尾重播能回切', async ({ window, userDataDir }) => {
     await loadVideo(window, URL)
     await window.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
 
@@ -41,12 +41,13 @@ test.describe('打包后的应用 · 功能链路', () => {
     expect(counts.cues).toBeGreaterThan(0)
     expect(counts.units).toBe(units)
 
-    // 点第三句 → 播放位置跳到那一句的起点
+    // 点第三句句尾的重播 → 播放位置跳到那一句的起点（v2.2：点句子的文字不再重播）
     const third = window.getByTestId('sentence').nth(2)
     const startMs = Number(await third.getAttribute('data-start-ms'))
-    await third.click()
+    await third.hover()
+    await third.getByTestId('sentence-replay').click()
     await expect
-      .poll(async () => Number(await window.getByTestId('controls').getAttribute('data-current-ms')))
+      .poll(async () => Number(await window.getByTestId('shadow-bar').getAttribute('data-current-ms')))
       .toBeGreaterThanOrEqual(startMs - 500)
 
     await shoot(window, 'packaged-transcript')
@@ -56,27 +57,24 @@ test.describe('打包后的应用 · 功能链路', () => {
     await loadVideo(window, URL)
     await window.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
 
-    const first = window.getByTestId('sentence').nth(0)
-    const endMs = Number(await first.getAttribute('data-end-ms'))
-    await first.click()
+    /*
+      v2.2：没有「跟读模式」开关，字幕就绪就是逐句暂停；也没有进度条，
+      所以这里从头把第一句听完（替身的第一句只有几秒）。
+    */
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-index', '0')
+    await window.getByTestId('shadow-continue').click()
+    await expect(window.locator('[data-testid="player-status"][data-status="playing"]')).toBeVisible()
 
-    // 挪到这句快结束的地方，别干等十几秒
-    const seek = window.getByTestId('seek')
-    const step = Number((await seek.getAttribute('step')) ?? 1)
-    await seek.fill(String(Math.max(0, Math.floor((endMs - 1200) / step) * step)))
-
-    await window.getByTestId('shadow-toggle').click()
-    await expect(window.getByTestId('shadow-toggle')).toHaveAttribute('data-on', 'true')
-
-    await expect(window.locator('[data-testid="shadow-bar"][data-paused="true"]')).toBeVisible({
-      timeout: 20_000,
-    })
+    await expect(
+      window.locator('[data-testid="shadow-bar"][data-paused="true"][data-index="0"]'),
+    ).toBeVisible({ timeout: 30_000 })
     // 停下来了 = 播放器真的被暂停，不只是界面上换了个字
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
+    await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'paused')
 
     await window.getByTestId('shadow-continue').click()
     await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-paused', 'false')
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'true')
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-index', '1')
+    await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'playing')
   })
 
   /**
@@ -103,7 +101,6 @@ test.describe('打包后的应用 · 功能链路', () => {
     */
     expect(term).toBe('This')
 
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 
     /*
@@ -114,7 +111,6 @@ test.describe('打包后的应用 · 功能链路', () => {
     await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'case')
     await expect(window.getByTestId('dict-translation').first()).toContainText('这')
     await expect(window.getByTestId('lookup-ipa')).toBeVisible()
-    await expect(window.getByTestId('lookup-pron')).toHaveAttribute('data-source', 'ECDICT')
 
     // 还没点「AI 解词」：不该出现「由 AI 生成」那句话，AI 入口在
     await expect(window.getByTestId('ai-generated')).toHaveCount(0)
@@ -138,7 +134,6 @@ test.describe('打包后的应用 · 功能链路', () => {
     await loadVideo(window, URL)
     await window.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
     await selectFirstWord(window, 0)
-    await window.getByTestId('lookup-trigger').click()
     await window.getByTestId('lookup-save').click()
     await expect(window.getByTestId('lookup-save')).toHaveAttribute('data-saved', 'true')
 
@@ -181,6 +176,8 @@ test.describe('打包后的应用 · 功能链路', () => {
     await window.getByTestId('shadow-pauseMs').fill('900')
     await expect(window.getByTestId('shadow-settings')).toHaveAttribute('data-pause-ms', '900')
     await window.getByTestId('shadow-apply').click()
+    // 设置是独立页面（v2.2），跟读页此时是隐藏的：先回去再等字幕
+    await window.getByTestId('settings-close').click()
     await window.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
 
     // 落库了
@@ -257,7 +254,8 @@ test.describe('打包后的应用 · 功能链路', () => {
 
       // 原因要说得出来，不能只给一个徽章。这一条**仍然在工具区里**，
       // 没跟着搬进浮层——提示要一眼看见，不能藏在要点开的地方
-      await expect(window.getByTestId('punctuation-note')).toBeVisible()
+      await expect(window.getByTestId('auto-caption-note')).toBeVisible()
+      await expect(window.getByTestId('auto-caption-note')).toHaveAttribute('data-code', 'NO_LLM_KEY')
     })
   })
 })

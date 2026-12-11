@@ -1,7 +1,7 @@
 # 架构决策记录（ADR）— YouTube 影子跟读应用
 
 > 文档性质：架构决策记录（Architecture Decision Record）。记录关键技术选型、依据、已知风险与待决问题，作为后续开发的依据。
-> 最后更新：2026-12-04（新增 ADR-8：发音只用系统朗读，推翻 v2.1 TDD §5.4 的「A 增强」）；此前 2026-09-15
+> 最后更新：2026-12-09（ADR-4 废止：v2.2 去掉自动跟读和 VAD）；此前 2026-12-04（新增 ADR-8：发音只用系统朗读，推翻 v2.1 TDD §5.4 的「A 增强」）、2026-09-15
 > 来源：与 AI 的多轮技术讨论。
 > 说明：文中引用的 TDD / BACKLOG 编号是内部设计文档，未公开。
 
@@ -94,7 +94,9 @@ AI 能力用 **BYOK（用户自带 API Key）**，数据用**本地 SQLite**，�
 
 ---
 
-### ADR-4：跟读检测 = Silero VAD，本地运行  ✅ 已定
+### ADR-4：跟读检测 = Silero VAD，本地运行  ⛔ 已废止（2026-12-09，v2.2）
+**废止说明**：v2.2 按界面重做的设计稿把「自动跟读」整个去掉了——每句播完都停下，由用户按空格继续；录音也改成用户按回车开始和结束，不会自动开始或停止。于是没有任何地方还需要判断"用户是否在说话"：`@ricky0123/vad-web`、Silero 模型、onnxruntime-web、`src/vad/`、`shared/shadow-vad.ts`、`shared/vad-config.ts`、设置里的那一组都已删除，依赖树里也不再有它们。下面是当时的决策原文，留作记录；本文其余地方提到 VAD 的（第 3 节流程图、风险表、v1 路线图、术语表）同样只是历史。
+
 **决策**：用 **Silero VAD**（MIT）做"用户是否在说话"的检测，本地运行；MVP 先做"暂停 + 手动继续"，再加"VAD 自动继续"。
 
 **依据 / 选型**：
@@ -189,7 +191,7 @@ AI 能力用 **BYOK（用户自带 API Key）**，数据用**本地 SQLite**，�
       ↓
   生成可播放 / 可重复 / 可回切的 Shadowing Units
       ↓
-  跟读模式：到边界暂停 → VAD 等开口 → 静音计时 → 继续（Silero，本地）
+  跟读模式：到边界暂停 → 用户按键继续（原设计的「VAD 等开口 → 静音计时 → 自动继续」已在 v2.2 废止，见 ADR-4）
       ↓
   文本入本地 SQLite（统一语料库）→ 查词(BYOK LLM)/收藏/复习/练习
 ```
@@ -198,7 +200,7 @@ AI 能力用 **BYOK（用户自带 API Key）**，数据用**本地 SQLite**，�
 | 流量 | 是否走作者服务器 | 说明 |
 |---|---|---|
 | 向 YouTube 要字幕 | ❌ 不走 | 本机 yt-dlp + 用户住宅 IP |
-| 断句 / VAD | ❌ 不走 | 本地 ONNX 模型 |
+| 断句 | ❌ 不走 | 本地规则（VAD 已在 v2.2 废止，见 ADR-4）|
 | AI 查词 / role-play | ⚠️ 直连厂商 | BYOK，作者不经手 |
 | 收藏 / 复习数据 | ❌ 不走 | 本地 SQLite |
 | 复习提醒 | ❌ 不走 | 本地系统通知 |
@@ -216,7 +218,7 @@ AI 能力用 **BYOK（用户自带 API Key）**，数据用**本地 SQLite**，�
 | 受限视频（年龄/会员/登录）取不到字幕 | 中 | 支持可选 cookie 登录；否则明确提示不支持 |
 | 429 / IP 限流 | 低 | 住宅 IP + 个人量级基本不触发 |
 | 断句边界对不回时间戳（跟读断点不准）| 中高 | **必须用词级时间戳**；建真实视频测试集专项测这步 |
-| VAD 回声/噪音误触发 | 中高 | 强制耳机 + 麦克风校准 + 正确状态机 |
+| ~~VAD 回声/噪音误触发~~ | — | 不再适用：VAD 已在 v2.2 废止（见 ADR-4）|
 | LLM 释义/例句幻觉 | 中 | 发音走词典 API；结构化输出；必要时校验/提示 |
 | BYOK 门槛（用户不会配 key）| 中 | 引导式设置 + 本地模型可选 |
 | ToS/合规灰色 | 低-中 | 桌面开源工具属常态；不做商业分发规避审核问题 |
@@ -259,7 +261,7 @@ AI 能力用 **BYOK（用户自带 API Key）**，数据用**本地 SQLite**，�
 - SaT 若集成偏重，可先上"合并字幕 cue + 规则断句"，SaT 随后替换。
 
 ### v1｜跟读增强
-VAD 自动继续（Silero + 用户可设静音间隔 + 正确状态机 + 耳机/校准）。
+VAD 自动继续（Silero + 用户可设静音间隔 + 正确状态机 + 耳机/校准）。——做过，v2.2 去掉了（见 ADR-4 的废止说明）。
 
 ### v2｜练习
 role-play（统一语料库 + RAG）；用户自定义主题。
@@ -277,8 +279,8 @@ role-play（统一语料库 + RAG）；用户自定义主题。
 | Tauri | 系统 WebView + Rust | 桌面应用框架（瘦身备选）|
 | yt-dlp | Unlicense，github.com/yt-dlp/yt-dlp | 抓字幕（不下载视频）|
 | SaT / wtpsplit | MIT，github.com/segment-any-text/wtpsplit | 无标点断句 / Shadowing Unit 切分 |
-| Silero VAD | MIT，github.com/snakers4/silero-vad | 语音活动检测 |
-| @ricky0123/vad-web | Silero 的 web 封装 | 前端/Electron 里跑 VAD |
+| Silero VAD | MIT，github.com/snakers4/silero-vad | 语音活动检测（v2.2 起不再使用，见 ADR-4）|
+| @ricky0123/vad-web | Silero 的 web 封装 | 前端/Electron 里跑 VAD（v2.2 起不再使用，见 ADR-4）|
 | whisper.cpp | MIT | 远期：本地 ASR 校验"念得对不对" |
 | BYOK | Bring Your Own Key | 用户自带 LLM key，作者零成本/零运维 |
 | SM-2 / FSRS | 间隔重复算法 | 复习排程（本地）|

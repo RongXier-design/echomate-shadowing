@@ -1,0 +1,629 @@
+/*
+  ============================================================================
+  外壳（v2.2）：报头，以及设置里各行、各种控件的长相
+  ============================================================================
+
+  这个文件在 index.css **之后**加载（见 main.tsx），靠同名选择器覆盖那边的规则。
+  对照的设计稿是 Shadow.dc.html 的 <header> 和 Settings.dc.html；数值照设计稿，
+  颜色一律用 index.css 顶上的变量。
+
+  设置浮层本身（遮罩、面板、头部）和「今日已练」浮层在 settings.css。
+*/
+
+/* ---- 报头 ---- */
+
+/*
+  两行：第一行 [今日已练 | EchoMate | 设置]，第二行是页面导航。
+
+  index.css 把 .topbar 写成一个三列 grid、底下压一条双线；这里改成纵向 flex，
+  三列挪进 .topbar-row，双线挪到导航下面（导航上面还有一条细线，两条线夹住导航）。
+
+  ⚠️ `-webkit-app-region: drag` 和"里面可点的东西都 no-drag"那两条仍在 index.css 的
+  .topbar 上，这里没有动——整条顶栏依然是窗口唯一能拖的地方。
+*/
+.topbar {
+  display: flex;
+  flex-direction: column;
+  /* index.css 给的是 center（原来是 grid 的纵向居中），在纵向 flex 里会把两行都缩成内容宽 */
+  align-items: stretch;
+  gap: 12px;
+  height: auto;
+  padding: 16px 48px 0;
+  border-bottom: none;
+}
+
+/*
+  两侧 minmax(0, 1fr)：报头永远在正中，不随「今日已练」的数字变宽而左右漂。
+  两侧各只有一小段字，1100px 的最小窗口下离报头还有三百多像素，不会挤到。
+  align-items: end：小字和报头的下沿对齐，像报纸报头两边的日期和期号。
+*/
+.topbar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 16px;
+}
+
+/*
+  左上角是 macOS 的红黄绿（原生按钮，画在网页之外，trafficLightPosition 19,18，
+  横向排到约 x=72、纵向到约 y=30）。「今日已练」下沿对齐后顶边在 y≈31，只差 1px，
+  所以把它往右让到 x=84 之后——设计稿是 48px，这里多让了 36px。
+  右边的「设置」跟着往里收同样的 36px：只缩左边的话两头不对称，看着像排歪了（Jerry 2026-12-10 定）。
+*/
+.topbar-left {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  justify-content: flex-start;
+  padding-left: 36px;
+}
+
+.topbar-right {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  padding-right: 36px;
+}
+
+/* 报头本身是个按钮（点它回到跟读页），所以要把按钮的默认外观摘干净 */
+.brand {
+  grid-column: 2;
+  grid-row: 1;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--display);
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.brand:hover {
+  color: var(--primary-hover);
+}
+
+.brand:focus-visible,
+.today-btn:focus-visible,
+.topbar-link:focus-visible,
+.tab:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+/* 报头两边的小字：「今日已练 12:30」和「设置」。灰色小字，悬停变墨色 */
+.today-btn,
+.topbar-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.today-btn:hover,
+.topbar-link:hover,
+.today-btn[data-open='true'],
+.topbar-link[data-open='true'] {
+  color: var(--text);
+}
+
+/* 等宽数字只给读数：秒在跳的时候前面四个字不跟着抖 */
+.today-btn,
+.today-elapsed {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+  今天的目标到了：顶栏的数字当天一直是绿的。直接变色，不画线、不弹横幅——
+  它一定发生在用户正在听或读的时候，所以这里不许有任何会动的东西。
+  绿色是文字用的那一档（--good-strong，白底上对比度够）。
+*/
+.today[data-reached='true'] .today-elapsed {
+  color: var(--good-strong);
+}
+
+/* 浮层以它为参照定位 */
+.today {
+  position: relative;
+  display: flex;
+}
+
+/* 页面导航：一排字，上面一条 1px 墨线、下面一条 3px 双线 */
+.tabs {
+  display: flex;
+  justify-content: center;
+  gap: 36px;
+  padding: 9px 0;
+  border: none;
+  border-top: 1px solid var(--text);
+  border-bottom: 3px double var(--text);
+  border-radius: 0;
+  background: none;
+}
+
+.tab {
+  gap: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  letter-spacing: 0.08em;
+}
+
+.tab:hover:not(.on) {
+  color: var(--text);
+}
+
+.tab.on {
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* 复习的到期数：直接跟在字后面的纯数字，不是胶囊 */
+.tab-due {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 分段选择（「今日已练」浮层和设置里的）---- */
+
+/*
+  组件规范：墨色描边的容器，选中项墨色实底白字。index.css 里的 .seg 描边是灰的、
+  按钮偏小，那是跟读页字幕遮盖用的尺寸；这两处照设计稿的 32px 高。
+*/
+.today-pop .seg,
+.settings-page .seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  background: none;
+}
+
+.today-pop .seg-btn,
+.settings-page .seg-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 3px;
+  color: var(--primary-hover);
+  font-size: 14px;
+}
+
+.today-pop .seg-btn:hover:not(.on):not(:disabled),
+.settings-page .seg-btn:hover:not(.on):not(:disabled) {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.today-pop .seg-btn.on,
+.settings-page .seg-btn.on {
+  background: var(--text);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+.today-pop .seg-btn:focus-visible,
+.settings-page .seg-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.settings-page .seg-btn:disabled {
+  cursor: not-allowed;
+}
+
+/* ---- 设置里的各组、各行 ---- */
+
+/*
+  面板本身在 settings.css。这里是面板里面的东西：
+  三组，每组上面一条 2px 墨线；组内每行「左边标题 + 一行说明，右边控件」，行间细线。
+*/
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0 8px;
+  border-top: 2px solid var(--text);
+}
+
+.settings-section h2 {
+  margin: 0;
+  padding: 12px 0;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 300;
+  letter-spacing: 0;
+}
+
+.setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+  padding: 14px 0;
+  border-top: 1px solid var(--surface-sunken);
+}
+
+.setting-text {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.setting-title {
+  font-weight: 600;
+}
+
+.setting-desc,
+.setting-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.setting-note {
+  margin: 0;
+}
+
+/* 放不进右边那一小块的东西（输入框、确认框、告警）：占满一整行 */
+.setting-wide {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.setting-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.setting-status[data-on='true'] {
+  color: var(--text);
+}
+
+.setting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-page .confirm.inline p {
+  font-size: 13px;
+}
+
+/* 次要按钮：设置页里是 32px 高、墨色描边（index.css 的 button.badge 是给顶栏小按钮的尺寸） */
+.settings-page button.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border-color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.settings-page button.badge.danger {
+  border-color: var(--bad);
+}
+
+/* 主要按钮：墨色实底白字。这一页只有 AI 服务的「保存」一个 */
+.primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 22px;
+  border: 1px solid var(--primary);
+  border-radius: 3px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.primary-btn:hover:not(:disabled) {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+
+.primary-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 文字按钮：墨色加下划线，悬停变灰。危险的那种是红字 */
+.text-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.text-btn:hover:not(:disabled) {
+  color: var(--muted);
+}
+
+.text-btn.danger {
+  color: var(--bad);
+}
+
+.text-btn.danger:hover:not(:disabled) {
+  color: var(--bad);
+  text-decoration-thickness: 2px;
+}
+
+.text-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.text-btn:focus-visible,
+.primary-btn:focus-visible,
+.settings-page button.badge:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* 滑块 + 读数 */
+.setting-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.setting-slider input[type='range'] {
+  width: 160px;
+}
+
+.setting-slider output {
+  min-width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 输入框：设置页里是完整的描边框（跟读页的链接输入框只留一条底线，是另一种） */
+.settings-page input[type='text'],
+.settings-page input[type='password'],
+.settings-page input[type='number'],
+.settings-page textarea {
+  box-sizing: border-box;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.settings-page input[type='text'],
+.settings-page input[type='password'] {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+}
+
+.settings-page input:focus-visible,
+.settings-page textarea:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.setting-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-page input[type='number'] {
+  width: 84px;
+  height: 32px;
+  padding: 0 8px;
+}
+
+/* AI 服务：两列的格子，API key 和按钮各占一整行 */
+.llm-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.llm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.llm-field label {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.llm-field.full,
+.llm-wide,
+.llm-actions {
+  grid-column: 1 / -1;
+}
+
+.llm-wide {
+  margin: 0;
+}
+
+.llm-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.llm-presets .text-btn {
+  font-size: 12px;
+}
+
+.llm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 「测试连接」和旁边的「保存」一样高 */
+.settings-page button.badge.llm-probe {
+  height: 40px;
+  padding: 0 14px;
+}
+
+.llm-actions .text-btn.danger {
+  margin-left: 8px;
+}
+
+/* 关于我：点「编辑」后原地展开的那一块 */
+.about-me-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.about-me-editor textarea {
+  width: 100%;
+  padding: 10px 12px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.about-me-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+}
+
+.about-me-count {
+  font-size: 12px;
+}
+
+.about-me-over {
+  margin: 0;
+}
+
+.about-me-editor .ok-line,
+.about-me-editor .alert {
+  margin: 0;
+}
+
+/* ---- 滑动开关（组件规范「开关」）---- */
+
+/*
+  全应用只有这一种：36×20 的方角框（圆角和按钮一样 3px）+ 12px 的方块。
+  关着是白底灰边灰块，开着是墨色实底、白块滑到右边。
+  方块的 top / left 是从边框里侧算的（设计稿就是这么写的），所以四周离外沿都是 4px。
+*/
+.slide-switch {
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+/*
+  方块走过去的同时底色和边框跟着换：说明是同一个开关换了状态（全应用唯一允许位移的常规控件）。
+  补间只在拨动的那一下（data-sliding，见 Switch.tsx）：写在上面那条里的话，
+  鼠标移开时底色会从悬停的灰褪 120ms 才回到白，悬停的进出都该是硬切。
+*/
+.slide-switch[data-sliding] {
+  transition:
+    background-color var(--mo-fast) var(--mo-inout),
+    border-color var(--mo-fast) var(--mo-inout);
+}
+
+.slide-switch[data-on='true'] {
+  border-color: var(--text);
+  background: var(--text);
+}
+
+/*
+  悬停是即时的（全应用的悬停都没有过渡，移进移出都是）。鼠标点开关时人正停在它上面，
+  所以那时底色也是硬切，只有方块滑过去——那一下已经够说明"换了状态"。
+  点旁边的标签也一样：悬停在标签上时开关自己也算悬停。补间只剩键盘拨的时候。
+*/
+.slide-switch:hover:not(:disabled) {
+  border-color: var(--text);
+  background: var(--surface-sunken);
+  transition: none;
+}
+
+.slide-switch[data-on='true']:hover:not(:disabled) {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+
+.slide-switch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.slide-switch:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.slide-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--line-strong);
+  transition:
+    left var(--mo-fast) var(--mo-inout),
+    background-color var(--mo-fast) var(--mo-inout);
+}
+
+.slide-switch[data-on='true'] .slide-switch-knob {
+  left: 19px;
+  background: var(--surface);
+}
+
+/* 「减少动态效果」下方块直接跳到位：时长变量归零（见 index.css 末尾），这里不用另写 */

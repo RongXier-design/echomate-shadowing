@@ -56,7 +56,7 @@ beforeEach(() => {
 
 describe('queryDict', () => {
   it('单词：查一次词典，结果进 store', async () => {
-    useLookupStore.getState().select('college', 'I went to college.', 0, 0)
+    useLookupStore.getState().select('college', 'I went to college.')
     await useLookupStore.getState().queryDict()
 
     expect(dictLookup).toHaveBeenCalledTimes(1)
@@ -73,7 +73,7 @@ describe('queryDict', () => {
    */
   it('整句：一次都不查词典', async () => {
     const sentence = 'I never graduated from college.'
-    useLookupStore.getState().select(sentence, sentence, 0, 0)
+    useLookupStore.getState().select(sentence, sentence)
     expect(useLookupStore.getState().pending?.kind).toBe('sentence')
 
     await useLookupStore.getState().queryDict()
@@ -97,11 +97,11 @@ describe('queryDict', () => {
         }),
     )
 
-    useLookupStore.getState().select('first', 'ctx', 0, 0)
+    useLookupStore.getState().select('first', 'ctx')
     const flying = useLookupStore.getState().queryDict()
 
     // 第一次还没回来，用户又选了另一个词
-    useLookupStore.getState().select('second', 'ctx', 0, 0)
+    useLookupStore.getState().select('second', 'ctx')
     release()
     await flying
 
@@ -111,7 +111,7 @@ describe('queryDict', () => {
 
 describe('收藏', () => {
   it('纯词典结果存成 ai 为 null 的卡，而且不含词典内容', async () => {
-    useLookupStore.getState().select('college', 'I went to college.', 0, 0)
+    useLookupStore.getState().select('college', 'I went to college.')
     await useLookupStore.getState().queryDict()
     await useLookupStore.getState().save('vid-1')
 
@@ -130,7 +130,7 @@ describe('收藏', () => {
   /** 句子没有 AI 讲解时不收：复习时它什么都显示不出来（Xixi 2026-11-03 定） */
   it('整句没有 AI 讲解时不收藏', async () => {
     const sentence = 'I never graduated from college.'
-    useLookupStore.getState().select(sentence, sentence, 0, 0)
+    useLookupStore.getState().select(sentence, sentence)
     await useLookupStore.getState().queryDict()
     await useLookupStore.getState().save('vid-1')
 
@@ -143,7 +143,7 @@ describe('收藏', () => {
       ok: true,
       result: { term: 'zzzzqq', step: null, entries: [], expandedTo: null, expandedNote: null, also: [] },
     })
-    useLookupStore.getState().select('zzzzqq', 'ctx', 0, 0)
+    useLookupStore.getState().select('zzzzqq', 'ctx')
     await useLookupStore.getState().queryDict()
     await useLookupStore.getState().save('vid-1')
 
@@ -189,7 +189,7 @@ describe('讲解快照随收藏存入', () => {
     context = 'I went to college.',
     explain?: () => void,
   ) {
-    useLookupStore.getState().select(term, context, 0, 0)
+    useLookupStore.getState().select(term, context)
     await useLookupStore.getState().queryDict()
     explain?.()
     await useLookupStore.getState().save('vid-1')
@@ -306,5 +306,34 @@ describe('讲解快照随收藏存入', () => {
     expect(saveVocab).toHaveBeenCalledTimes(2)
     expect(saveVocab.mock.calls[1][0].term).toBe('bank')
     expect(saveVocab.mock.calls[1][0].explain).toBeNull()
+  })
+})
+
+/**
+ * v2.2：单击一个词就直接查，没有中间那个气泡了。于是 `select` 多了两条规矩。
+ */
+describe('select（v2.2）', () => {
+  it('记下这段文字在第几句、句子里的哪一段——界面据此摆卡片、标蓝底', () => {
+    const ok = useLookupStore.getState().select('rhythm', 'I copied the rhythm.', 4, { start: 13, end: 19 })
+    expect(ok).toBe(true)
+    const s = useLookupStore.getState()
+    expect(s.pending).toMatchObject({ term: 'rhythm', kind: 'word', unitIndex: 4, span: { start: 13, end: 19 } })
+    expect(s.contextIndex).toBe(4)
+  })
+
+  it('搜索框里查的词不来自任何一句：unitIndex 是 -1，不标位置', () => {
+    useLookupStore.getState().select('serendipity', '')
+    expect(useLookupStore.getState().pending).toMatchObject({ unitIndex: -1, span: null })
+    expect(useLookupStore.getState().contextIndex).toBe(-1)
+  })
+
+  /** 一次没选中东西的点击（全是标点 / 空白）不该把正开着的查词结果关掉 */
+  it('清理完是空的：返回 false，而且不动现有的待查项', () => {
+    useLookupStore.getState().select('college', 'I went to college.', 2, { start: 10, end: 17 })
+    const before = useLookupStore.getState().pending
+
+    expect(useLookupStore.getState().select('  ,.  ', 'whatever', 5, { start: 0, end: 3 })).toBe(false)
+    expect(useLookupStore.getState().pending).toBe(before)
+    expect(useLookupStore.getState().contextIndex).toBe(2)
   })
 })

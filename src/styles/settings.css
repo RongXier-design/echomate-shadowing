@@ -1,0 +1,498 @@
+/*
+  ============================================================================
+  两个浮层：设置（Settings.dc.html）和「今日已练」（PopToday.dc.html）
+  ============================================================================
+
+  在 index.css 和 shell.css **之后**加载（见 main.tsx）。数值照设计稿，颜色用 index.css
+  顶上的变量；设计稿里有、变量里没有的两个值（遮罩的 45% 墨色、日历最浅那一档的灰）
+  在各自的容器上起了局部变量，没有散写在规则里。
+
+  设置里各行、分段选择、开关、输入框的长相在 shell.css（挂在 .settings-page 下面），
+  这里只管浮层本身：遮罩、面板、头部、滚动。
+*/
+
+/* ---- 设置浮层 ---- */
+
+/*
+  遮罩盖住整个窗口，**包括顶栏**。面板靠上居中（上下各留 32px），不是垂直居中：
+  内容有多有少（「关于我」展开、确认框展开），垂直居中的话面板的顶边会跟着跳。
+
+  ⚠️ no-drag：顶栏是拖动窗口的区域，拖动区里的点击到不了网页。不在遮罩上关掉的话，
+  点顶栏那一条的遮罩关不掉浮层，而别处的遮罩可以——用户只会觉得"有时候点外面没反应"。
+
+  z-index 100：高过页面上所有浮层和悬停提示（最高 40），低于视频库的删除确认（200）。
+*/
+.settings-backdrop {
+  --settings-scrim: rgba(18, 18, 18, 0.45);
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 32px 24px;
+  background: var(--settings-scrim);
+  -webkit-app-region: no-drag;
+  /*
+    45% 的黑一下子盖满窗口像闪了一下：遮罩连同面板整体淡入一次，说明底下的页面还在。
+    只动这一层，面板不上移不缩放；焦点第一帧就进了面板，Esc 随时能关（关是立刻的）。
+  */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
+}
+
+/*
+  面板：最宽 840px，1px 墨线，方角，没有影子——遮罩已经把层次交代清楚了。
+
+  高度封顶在遮罩的内容区（窗口高 - 64px），超出时**只有 .settings-body 滚**：
+  标题和关闭按钮留在原地，遮罩和底下的页面都不动。
+  底部的 32px 留白放在 .settings-body 里：放在面板上的话，滚到底时最后一行会贴着一条看不见的边。
+
+  这条规则同时带着 .settings-page（shell.css 里各行的样式挂在它下面），所以排版的基准也写在这里。
+*/
+.settings-dialog {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 840px;
+  max-height: 100%;
+  margin: 0;
+  padding: 24px 36px 0;
+  border: 1px solid var(--text);
+  background: var(--surface);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* 打开时焦点落在面板本身（tabindex=-1）：它不是一个可操作的东西，不画焦点框 */
+.settings-dialog:focus {
+  outline: none;
+}
+
+.settings-head {
+  flex: none;
+  /* index.css 的旧规则给它留了 14px 下边距；面板自己有 gap: 14px，叠起来就成了 28px */
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-dialog h1 {
+  margin: 0;
+  font-size: 34px;
+  line-height: 1.2;
+}
+
+.settings-head-side {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-hint {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* 关闭按钮：36px 见方的次要按钮，里面一个 16px 的叉 */
+.settings-x {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.settings-x:hover {
+  background: var(--surface-sunken);
+}
+
+.settings-x:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/*
+  三组内容。左右用负边距伸到面板的边上再用内边距缩回来：滚动条贴着面板的右边线，
+  不是悬在离边线 36px 的半空中。
+*/
+.settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -36px;
+  padding: 0 36px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 纵向 flex 里默认会被压扁；这里要的是"放不下就滚"，不是"放不下就挤" */
+.settings-body > .settings-section {
+  flex: none;
+}
+
+/* ---- 顶栏上的「今日已练」按钮：浮层开着时 ---- */
+
+/* 设计稿里开着的那个状态：墨色、加粗、带下划线，说明下面那一块是它展开的 */
+.today-btn[data-open='true'] {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* ---- 「今日已练」浮层 ---- */
+
+/*
+  挂在左上角那个按钮下面 8px，左边和按钮对齐，380px 宽。方角、没有影子（同设置面板）。
+  从上到下四段，段间 14px：今天 / 目标进度 / 每日目标 / 近 30 天；后两段上面各有一条细线。
+
+  max-height + 滚动是兜底：清零的确认框展开后会再高一截，
+  窗口不够高时在浮层里面滚，不让它伸出窗口。
+*/
+.today-pop {
+  /* 日历五档深浅：越深学得越久。最浅那一档设计稿给的是 #e6e6e6，变量里没有这个灰 */
+  --checkin-t1: #e6e6e6;
+  --checkin-t2: var(--mask-active);
+  --checkin-t3: var(--line-strong);
+  --checkin-t4: var(--text);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  width: 380px;
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
+  padding: 18px;
+  border: 1px solid var(--text);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: left;
+  cursor: default;
+  /* 白底墨线没有影子，压在白底上硬切时看不清边界：淡入一次。不位移，里面的控件第一帧就能点 */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
+}
+
+.today-pop > * {
+  flex: none;
+}
+
+/* 小栏目名：加宽字距的小号字 */
+.today-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text);
+}
+
+/* 第一段：左边栏目名 + 大数字，右边状态 + 按钮，两边下沿对齐 */
+.today-now {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.today-figures {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.today-time {
+  font-family: var(--serif);
+  font-size: 44px;
+  font-weight: 300;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-time[data-reached='true'] {
+  color: var(--good-strong);
+}
+
+.today-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+/* 状态：圆点 + 文字。计时中是绿色，已暂停是灰色——文字本身也说清楚，不靠颜色 */
+.today-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.today-state.on {
+  color: var(--good-strong);
+}
+
+.today-dot,
+.setting-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* 「暂停 / 继续」和清零的确认按钮：32px 高的次要按钮（index.css 的 button.badge 是更小的那种） */
+.today-pop button.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border-color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.today-pop button.badge.danger {
+  border-color: var(--bad);
+}
+
+.today-pop button.badge:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* 第二段：目标进度。一行字 + 一条 4px 的条 */
+.today-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.today-progress-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.today-progress-left {
+  font-variant-numeric: tabular-nums;
+}
+
+.today-bar {
+  height: 4px;
+  background: var(--line);
+}
+
+.today-bar-fill {
+  height: 4px;
+  background: var(--text);
+  /* 有确切数值的进度：宽度线性跟到新值。「减少动态效果」下直接跳（时长变量归零） */
+  transition: width var(--mo-slow) linear;
+}
+
+/* 达成：条和右边那半句变绿（大数字也是，见 .today-time） */
+.today-progress[data-reached='true'] .today-bar-fill {
+  background: var(--good);
+}
+
+.today-progress[data-reached='true'] .today-progress-left {
+  color: var(--good-strong);
+  font-weight: 600;
+}
+
+/* 第三、四段：上面一条细线 */
+.today-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.today-goal-row .seg {
+  align-self: flex-start;
+}
+
+/*
+  设计稿是 30px 高、左右 12px、四档。这里是五档（20 / 30 / 45 / 60 / 不设），
+  左右 12px 排不进 342px 的一行，所以收到 10px——高度、字号、圆角照设计稿。
+*/
+.today-pop .seg-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 2px;
+  font-size: 13px;
+}
+
+.today-error {
+  margin: 0;
+  color: var(--bad);
+  font-size: 12px;
+}
+
+/* ---- 近 30 天 ---- */
+
+/*
+  30 个方格，一行 10 个，最后一格是今天。格子里不写字。
+  index.css 里那套是旧的日历（7 列、格子里写日期和时长、今天描一圈），这里逐条盖掉。
+*/
+.today-pop .checkin-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.today-pop .checkin-cell,
+.today-pop .checkin-cell[data-today='true'] {
+  display: block;
+  height: auto;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--surface);
+}
+
+.today-pop .checkin-cell[data-tier='1'] {
+  background: var(--checkin-t1);
+}
+
+.today-pop .checkin-cell[data-tier='2'] {
+  background: var(--checkin-t2);
+}
+
+.today-pop .checkin-cell[data-tier='3'] {
+  background: var(--checkin-t3);
+}
+
+.today-pop .checkin-cell[data-tier='4'] {
+  background: var(--checkin-t4);
+}
+
+.today-pop .checkin-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.today-pop .checkin-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.today-pop .checkin-swatch,
+.today-pop .checkin-swatch[data-tier='0'] {
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+}
+
+.today-pop .checkin-swatch[data-tier='1'] {
+  background: var(--checkin-t1);
+}
+
+.today-pop .checkin-swatch[data-tier='2'] {
+  background: var(--checkin-t2);
+}
+
+.today-pop .checkin-swatch[data-tier='3'] {
+  background: var(--checkin-t3);
+}
+
+.today-pop .checkin-swatch[data-tier='4'] {
+  background: var(--checkin-t4);
+}
+
+.today-pop .checkin-note,
+.today-pop .checkin-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* 脚部：累计在左、「清零」在右，基线对齐；下面依次是清完的那句话、报错、确认框 */
+.today-pop .checkin-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.checkin-total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.today-pop .checkin-total {
+  margin: 0;
+  padding: 0;
+  border: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-pop .checkin-foot p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.today-pop .checkin-foot .checkin-clear-none {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.today-pop .confirm.inline {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.today-pop .checkin-confirm-actions {
+  gap: 8px;
+}
+
+.today-pop .checkin-confirm-actions button {
+  font-size: 13px;
+}

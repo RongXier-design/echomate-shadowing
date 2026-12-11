@@ -82,8 +82,8 @@ for (const file of walk(resolve(ROOT, 'tests/packaged'), ['.ts'])) {
  * 两种写法都算"定义"：
  *   · `data-testid="x"` / `data-testid={'x'}` —— 原样写在元素上
  *   · `testId="x"` / `testId={'x'}`           —— 父组件传 prop，子组件才落成 data-testid
- *     （`PlayerControls` 的开关、`HoverTip`、`SelfCheck` 的每一行都是这个套路，
- *      `shadow-toggle` / `auto-shadow-toggle` / `check-db` 都这么来的）
+ *     （`ShadowControls` 的按钮、`SelfCheck` 的每一行都是这个套路，
+ *      `check-db` 就是这么来的）
  */
 const DEFINED_PATTERNS = [
   /data-testid=["']([^"']+)["']/g,
@@ -129,22 +129,6 @@ const COMPUTED: Array<{
   why: string
 }> = [
   {
-    prefix: 'shadow-',
-    value: 'pauseMs',
-    templateFile: 'src/components/settings/SegmentSettings.tsx',
-    template: 'data-testid={`shadow-${key}`}',
-    valueFile: 'src/components/settings/SegmentSettings.tsx',
-    why: '跟读断句的旋钮，从该文件的 FIELDS 清单渲染',
-  },
-  {
-    prefix: 'vad-',
-    value: 'silenceMs',
-    templateFile: 'src/components/settings/VadSettings.tsx',
-    template: 'data-testid={`vad-${key}`}',
-    valueFile: 'src/components/settings/VadSettings.tsx',
-    why: '语音检测的旋钮，从该文件的 FIELDS 清单渲染',
-  },
-  {
     prefix: 'tab-',
     value: 'review',
     templateFile: 'src/App.tsx',
@@ -175,7 +159,7 @@ const COMPUTED: Array<{
     template: 'data-testid={`review-grade-${g}`}',
     valueFile: 'shared/review.ts',
     // 取值来源不在组件里：REVIEW_GRADES 定义在 shared/，组件只是 map 它
-    why: '复习评分「记得」，档位来自 shared/review.ts 的 REVIEW_GRADES',
+    why: '复习评分「认识」，档位来自 shared/review.ts 的 REVIEW_GRADES',
   },
   {
     prefix: 'mask-mode-',

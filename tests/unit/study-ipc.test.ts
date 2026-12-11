@@ -57,11 +57,13 @@ afterEach(() => {
 })
 
 describe('study IPC 契约', () => {
-  it('六条都注册了：v2-M3 的三条 + M6 的三条', () => {
+  it('八条都注册了：v2-M3 的三条 + M6 的三条 + v2.2 提示音开关的两条', () => {
     expect([...handlers.keys()].sort()).toEqual([
       'study:add',
       'study:clearAll',
+      'study:getBeep',
       'study:history',
+      'study:setBeep',
       'study:setGoal',
       'study:today',
       'study:total',

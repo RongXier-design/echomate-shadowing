@@ -248,6 +248,8 @@ export function listVideos(db: Db): VideoSummary[] {
     .prepare(
       `SELECT v.video_id, v.title, v.duration_ms,
               COALESCE(v.last_opened_at, v.created_at) AS opened_at,
+              v.caption_source,
+              (SELECT COUNT(*) FROM shadow_units u WHERE u.video_id = v.id) AS unit_count,
               (SELECT COUNT(*) FROM vocab_items w
                 WHERE w.video_id = v.id
                    OR json_extract(w.card_json, '$.videoId') = v.video_id) AS vocab_count
@@ -260,6 +262,8 @@ export function listVideos(db: Db): VideoSummary[] {
     title: string
     duration_ms: number
     opened_at: number
+    caption_source: string | null
+    unit_count: number
     vocab_count: number
   }>
 
@@ -269,6 +273,10 @@ export function listVideos(db: Db): VideoSummary[] {
     durationMs: r.duration_ms,
     lastOpenedAt: r.opened_at,
     vocabCount: r.vocab_count,
+    // 库里只会是这两个值或 NULL；别的一律当"不知道"，界面那边就不写字幕类型
+    captionSource:
+      r.caption_source === 'manual' || r.caption_source === 'auto' ? r.caption_source : null,
+    unitCount: r.unit_count,
   }))
 }
 

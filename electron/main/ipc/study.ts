@@ -8,6 +8,7 @@ import type {
   StudyTotal,
 } from '@shared/types'
 import type { Db } from '../services/db'
+import { readStudyBeep, writeStudyBeep } from '../services/settings'
 import {
   studyAdd,
   studyClear,
@@ -42,7 +43,7 @@ export function clampHistoryDays(raw: unknown): number {
  * v2-M3 的三条**都是新增**，`shadow:*` 一个字没动（v2.1-M6 又加了三条，见函数末尾）。为什么目标不挂到
  * `shadow:getConfig` 上（v1/M2 那套"给已有返回值加字段"的做法）：
  * 计时器在 tab 栏、三个页面都显示，它读一个目标值不该连带取一份
- * 跟读断句 + VAD + 遮盖的配置；而 `shadow:getConfig` 的返回形状
+ * 跟读断句 + 遮盖 + 录音的配置；而 `shadow:getConfig` 的返回形状
  * 身上压着设置页和一整组 E2E。
  *
  * 六条通道都**只读写本地库，一次网络都不打**。
@@ -81,4 +82,19 @@ export function registerStudyIpc(getDb: () => Db | null): void {
   ipcMain.handle('study:total', (): StudyTotal => studyTotal(getDb()))
 
   ipcMain.handle('study:clearAll', (): StudyClearResponse => studyClear(getDb()))
+
+  /**
+   * v2.2「达成目标时响一声」的开关。单独两条，不挂进 `study:today` 的快照：
+   * 那个形状被一组用例钉着，而这个开关只有设置页和到点那一刻会读。
+   * 库没起来时读回"关"、写了也回"关"——界面上开关弹回去，不会显示成存上了。
+   */
+  ipcMain.handle('study:getBeep', (): boolean => {
+    const db = getDb()
+    return db ? readStudyBeep(db) : false
+  })
+
+  ipcMain.handle('study:setBeep', (_e, on: unknown): boolean => {
+    const db = getDb()
+    return db ? writeStudyBeep(db, on) : false
+  })
 }

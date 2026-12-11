@@ -206,7 +206,8 @@ export function SelfCheck({ onReady }: { onReady?: () => void }) {
 
   /*
     两个事实分开写在 DOM 上，"什么时候藏"的条件交给 CSS（见 index.css 的
-    `.selfcheck[data-packaged='true']:not([data-degraded='true'])`）。
+    `.selfcheck[data-packaged='true']:not([data-degraded='true'])`，
+    以及没设 `SHADOW_SELFCHECK=1` 时的 `[data-show='false']` 那一条）。
     合成一个 `data-hidden` 也能工作，但那样 DOM 上就只剩结论、看不出是哪一半
     不成立，排查时得回来读代码。
   */
@@ -214,6 +215,7 @@ export function SelfCheck({ onReady }: { onReady?: () => void }) {
     <footer
       className="selfcheck"
       data-packaged={String(window.api.isPackaged)}
+      data-show={String(window.api.showSelfCheck)}
       data-degraded={String(
         selfCheckDegraded({
           error,

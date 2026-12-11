@@ -7,6 +7,7 @@ import {
   selectText,
   test,
   writeDb,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -32,7 +33,7 @@ const VIDEO_ID = 'UF8uR6Z6KLc'
 test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE })
 
 async function loadTranscript(page: Page) {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 }
@@ -40,7 +41,6 @@ async function loadTranscript(page: Page) {
 /** 划词 → 点「AI 解词」→ 等到终态 */
 async function explain(page: Page, needle: string, settle: 'done' | 'error' | 'none' = 'done') {
   await selectText(page, needle)
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-ai').click()
   if (settle !== 'none') {
@@ -204,7 +204,7 @@ test.describe('讲解 · 来源提示', () => {
   test('搜索框里查的词不算这个视频的：入库时 video_id 为空', async ({ window, userDataDir }) => {
     await loadTranscript(window)
     await window.getByTestId('dict-search-input').fill('serendipity')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await window.getByTestId('lookup-ai').click()
     await expect(window.getByTestId('explain')).toHaveAttribute('data-status', 'done', {
@@ -234,7 +234,7 @@ test.describe('讲解 · 词形折叠', () => {
   test('查 went：讲解挂在 go 上，界面说清这层关系', async ({ window, userDataDir }) => {
     await loadTranscript(window)
     await window.getByTestId('dict-search-input').fill('went')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await window.getByTestId('lookup-ai').click()
     await expect(window.getByTestId('explain')).toHaveAttribute('data-status', 'done', {
@@ -369,7 +369,6 @@ test.describe('讲解 · 边生成边显示', () => {
     await expect(window.getByTestId('explain-text')).not.toBeEmpty()
 
     await selectText(window, 'graduated')
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-term')).toHaveText('graduated')
 
     // 新卡片上讲解块整个不在（还没点 AI 解词），AI 入口回到初始态
@@ -400,7 +399,7 @@ test.describe('讲解 · 供应商挂住了', () => {
     })
     // v2.1-M4-7 的阳性对照：不是推理型模型 → 照旧是提醒色（橙），不是「模型还在思考」的中性灰
     await expect(window.getByTestId('explain-stall')).toHaveAttribute('data-tone', 'waiting')
-    await expect(window.getByTestId('explain-stall')).toHaveCSS('color', 'rgb(154, 98, 0)')
+    await expect(window.getByTestId('explain-stall')).toHaveCSS('color', 'rgb(138, 90, 0)')
     await expect(window.getByTestId('explain')).toHaveAttribute('data-status', 'streaming')
     // 已经出来的那几个字还在屏幕上
     await expect(window.getByTestId('explain-text')).not.toBeEmpty()
@@ -433,8 +432,8 @@ test.describe('讲解 · 推理型模型先想', () => {
     await expect(notice).toHaveText(/模型还在思考（已 \d+ 秒）/, { timeout: 10_500 })
     await expect(notice).toHaveAttribute('data-tone', 'thinking')
     // 读计算后的颜色：只断言属性的话，CSS 没生效照样绿（同截断那条的做法）
-    await expect(notice).toHaveCSS('color', 'rgb(93, 107, 124)') // --muted
-    await expect(notice).toHaveCSS('background-color', 'rgb(246, 248, 251)') // --surface-sunken
+    await expect(notice).toHaveCSS('color', 'rgb(90, 90, 90)') // --muted #5a5a5a
+    await expect(notice).toHaveCSS('background-color', 'rgb(244, 244, 244)') // --surface-sunken #f4f4f4
     // 还一个字都没写：正文块根本没渲染（有字才渲染）。⚠️ 别用 toBeEmpty——它会等元素出现，等到的是写完之后
     await expect(window.getByTestId('explain-text')).toHaveCount(0)
 
@@ -462,7 +461,7 @@ test.describe('讲解 · 推理型模型想满了', () => {
     await expect(err).toHaveAttribute('data-code', 'LLM_THINKING_TIMEOUT')
     await expect(err).toContainText('没有自动再试')
     await expect(err).toHaveAttribute('data-tone', 'warn')
-    await expect(err).toHaveCSS('background-color', 'rgb(251, 240, 217)')
+    await expect(window.getByTestId('lookup-error-title')).toHaveCSS('color', 'rgb(138, 90, 0)')
     await expect(err).toHaveAttribute('role', 'status')
     const regen = window.getByTestId('lookup-retry')
     await expect(regen).toHaveText('重新生成')
@@ -505,12 +504,15 @@ test.describe('讲解 · 写到一半被截断', () => {
 
     /*
       ⚠️ 提醒样式，不是报错样式（Xixi 2026-11-23 定）。
-      两层都要钉：`data-tone` 管"组件判对了"，计算后的底色管"CSS 真的生效了"——
+      两层都要钉：`data-tone` 管"组件判对了"，计算后的颜色管"CSS 真的生效了"——
       只看 class / attribute 的话，样式表里那条规则被删掉也照样绿。
-      底色是 --warn-soft #fbf0d9；报错的 --bad-soft 是 #fbe9e7（阳性对照在 lookup.spec 的 key 不对那条）。
+      长相是出错说明的统一样子（设计稿 Errors）：圆点 + 粗体标题带颜色，没有底色块。
+      标题是 --warn #8a5a00；报错的 --bad 是 #b3261e（阳性对照在 lookup.spec 的 key 不对那条）。
     */
     await expect(err).toHaveAttribute('data-tone', 'warn')
-    await expect(err).toHaveCSS('background-color', 'rgb(251, 240, 217)')
+    await expect(window.getByTestId('lookup-error-title')).toHaveText('这篇讲解没有写完')
+    await expect(window.getByTestId('lookup-error-title')).toHaveCSS('color', 'rgb(138, 90, 0)')
+    await expect(err).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(err).toHaveAttribute('role', 'status')
 
     // 半篇还在：替身每片 12 字、第 3 片后截断，所以是非空、但不是整篇
@@ -629,7 +631,6 @@ test.describe('讲解 · 随收藏存入', () => {
     const sentence = 'I never graduated from college.'
 
     await selectText(window, sentence)
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-kind')).toHaveText('句子')
     // 还没解析时不给收藏，提示说清下一步该干什么
     await expect(window.getByTestId('lookup-save-blocked')).toContainText('先让 AI 解析')
@@ -789,7 +790,7 @@ test.describe('讲解 · 重新解词更新生词本', () => {
         划词那条路会直接报"全文里找不到"。搜索框那条路同样走完整的折叠逻辑。
       */
       await window.getByTestId('dict-search-input').fill('went')
-      await window.getByTestId('dict-search-go').click()
+      await window.getByTestId('dict-search-input').press('Enter')
       await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
       await window.getByTestId('lookup-ai').click()
       await expect(window.getByTestId('explain')).toHaveAttribute('data-status', 'done', {

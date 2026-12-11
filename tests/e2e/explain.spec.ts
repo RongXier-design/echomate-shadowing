@@ -242,7 +242,7 @@ test.describe('流式 AI 解词的 IPC', () => {
       if (res.ok) return
       // 错误码要原样穿过 IPC：抛异常的话渲染进程只拿到一个字符串，码就丢了
       expect(res.error.code).toBe('NO_LLM_KEY')
-      expect(res.error.message).toContain('AI 解词')
+      expect(res.error.message).toContain('AI 讲解')
 
       expect(await pushes(page)).toEqual([])
       expect(rows(userDataDir)).toHaveLength(0)

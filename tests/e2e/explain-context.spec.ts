@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { PUNCTUATED_CAPTIONS_FIXTURE, expect, selectText, test } from './fixtures'
+import { PUNCTUATED_CAPTIONS_FIXTURE, expect, selectText, test, fillUrl } from './fixtures'
 
 /**
  * 「在这个视频里」的上下文真的从渲染进程带到了主进程（v2.1-M4-5，TDD §7.5）。
@@ -24,14 +24,13 @@ const NEIGHBORS_ECHO = '（替身收到了【前后】：'
 test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE, fixtureTitle: TITLE })
 
 async function loadTranscript(page: Page) {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 }
 
 async function explain(page: Page, needle: string) {
   await selectText(page, needle)
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-ai').click()
   await expect(page.getByTestId('explain')).toHaveAttribute('data-status', 'done', {
@@ -90,7 +89,7 @@ test.describe('解词请求里带上视频标题 + 前后句', () => {
   test('搜索框里查的词：没有【视频】也没有【前后】', async ({ window }) => {
     await loadTranscript(window)
     await window.getByTestId('dict-search-input').fill('college')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await window.getByTestId('lookup-ai').click()
     await expect(window.getByTestId('explain')).toHaveAttribute('data-status', 'done', {

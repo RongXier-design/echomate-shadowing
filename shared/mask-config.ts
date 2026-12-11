@@ -4,7 +4,7 @@ import type { MaskConfig, MaskMode } from './types'
  * 字幕遮盖的设置（v2-M2 §4B.1）——默认值、可选项、清洗。
  *
  * 主进程（落库时钳制）和渲染进程（控件选项）共用这一份，
- * 理由同 shadow-config / vad-config：两边各写一套的话，
+ * 理由同 shadow-config：两边各写一套的话，
  * 界面上选了 50%、库里存的是别的值，谁都发现不了。
  */
 
@@ -23,6 +23,12 @@ export const MASK_MODE_LABEL: Record<MaskMode, string> = {
  * 以后想加 25% / 75% 只改这一个常量。
  */
 export const MASK_RATIOS = [50, 100] as const
+
+/** 界面上不写百分比（设计稿 PopMask）：「一半」「全部」比 50% / 100% 少一步换算 */
+export const MASK_RATIO_LABEL: Record<(typeof MASK_RATIOS)[number], string> = {
+  50: '一半',
+  100: '全部',
+}
 
 export const DEFAULT_MASK_CONFIG: MaskConfig = {
   // 默认不遮盖：遮盖是练听力时主动开的，不该是打开应用就看不见字幕

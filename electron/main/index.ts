@@ -3,12 +3,15 @@ import { join } from 'node:path'
 import { registerCaptionsIpc } from './ipc/captions'
 import { registerExplainIpc } from './ipc/explain'
 import { registerLookupIpc } from './ipc/lookup'
+import { cleanUpInterruptedReplay, onboardingPending, registerOnboardingIpc } from './ipc/onboarding'
 import { registerRecordingIpc } from './ipc/recording'
 import { registerReviewIpc } from './ipc/review'
 import { registerStudyIpc } from './ipc/study'
 import { registerVideosIpc } from './ipc/videos'
 import { registerVocabIpc } from './ipc/vocab'
 import { registerYtDlpIpc, ytDlpProgressSink } from './ipc/ytdlp'
+import { registerYouTubeIpc } from './ipc/youtube'
+import type { YouTubeLogin } from './services/youtube-embed'
 import { openDb, type Db } from './services/db'
 import type { DictService } from './services/dict-service'
 import type { ExplainRunner } from './services/explain-runner'
@@ -18,7 +21,12 @@ import { reconcileRecordings } from './services/recordings'
 import { runShutdown } from './services/shutdown'
 import { flushStudy, registerStudyLifecycle, type StudyLifecycle } from './services/study-lifecycle'
 import { LlmAccess } from './services/llm/access'
+import { safeStorageCipher } from './services/safe-storage'
 import { serveRenderer, type RendererServer } from './services/renderer-server'
+import { allowAppPermission } from './services/permissions'
+import { registerExtrasIpc } from './ipc/extras'
+import { menuCommandSink } from './ipc/menu'
+import { installAppMenu } from './menu'
 import { ytDlpVersion } from './services/ytdlp'
 import { createYtDlpProvisioner } from './services/ytdlp-provision'
 import { createCaptionsSource } from './services/captions-source'
@@ -36,12 +44,15 @@ let mainWindow: BrowserWindow | null = null
 let studyLifecycle: StudyLifecycle | null = null
 /** v2.1-M3-3：在飞的流式解词。窗口没了要掐掉（见 createWindow） */
 let explainRunner: ExplainRunner | null = null
+/** 「登录 YouTube」的小窗口（播放页的按钮和菜单栏共用这一个，同一时间只开一个） */
+let youtubeLogin: YouTubeLogin | null = null
 
 function registerIpc(): { dictService: DictService } {
   // API key 只在主进程里存在：加密文件放 userData，渲染进程拿不到它。
   // 查词和抓字幕（自动字幕的标点还原）共用**同一个** LlmAccess，
   // 所以"查词能用但补标点读不到 key"这种事在结构上就不可能发生。
-  const llm = new LlmAccess(app.getPath('userData'))
+  // ⚠️ 这里只是把 safeStorage **交进去**，不调用它：启动时一下都不许碰钥匙串（见 LlmAccess 的注释）
+  const llm = new LlmAccess(app.getPath('userData'), safeStorageCipher, app.getVersion())
 
   /*
     v2.1-M1：yt-dlp 不再随包带，第一次抓字幕时下到 userData/bin（§4.6）。
@@ -80,6 +91,12 @@ function registerIpc(): { dictService: DictService } {
   registerStudyIpc(() => db)
   // v2-M4 跟读录音。文件写在 userData 下的 recordings/，同样一次网络都不打（§6.4）
   registerRecordingIpc(() => db, app.getPath('userData'))
+  // 首次启动引导：记"走完了"
+  registerOnboardingIpc(() => db)
+  // 用到时才出现的提示看过没有；没有麦克风权限时的「打开系统设置」
+  registerExtrasIpc(() => db)
+  // 嵌入播放器报「不让在这里播」时看清是谁不让；「登录 YouTube」窗口
+  youtubeLogin = registerYouTubeIpc(() => mainWindow)
 
   ipcMain.handle('app:ping', () => 'pong')
 
@@ -118,15 +135,24 @@ function registerIpc(): { dictService: DictService } {
 }
 
 function createWindow(): void {
+  /*
+    上一个窗口是在重看引导的半路关掉的（macOS 上关窗口不退出，点 Dock 又开一个；或者直接退出了应用）：
+    先把那一趟加进库的示例视频拿掉，新窗口的首屏才和重看之前一样。
+  */
+  try {
+    cleanUpInterruptedReplay(db, app.getPath('userData'))
+  } catch (e) {
+    console.warn('[onboarding] 没能收拾上次没走完的重看引导：', e)
+  }
   const win = new BrowserWindow({
     /**
      * 默认窗口大小。**v2-M5 从 1200×800 改成 1440×880。**
      *
-     * 1200 是旧的单列布局挑的，放在新布局里是个坏默认值：三列要求 1280
-     * 才完整展开，1200 正好落在 1100–1280 那个"视频库自动收成窄条"的区间里——
-     * 于是第一次打开应用，视频库是收着的，而用户没做过任何事。
+     * 1440×880 是基准画布（1440×900 减掉菜单栏的余量），设计稿的每块画板也是 1440 宽。
      *
-     * 1440×880 就是交接包的基准画布（1440×900 减掉菜单栏的余量）。
+     * 当初从 1200 改过来的理由（三列布局要 1280 才完整展开、否则视频库收成窄条）
+     * 已经不成立：v2.2 去掉了左侧常驻的视频库，播放页现在是两栏（视频 + 字幕）。
+     * 默认值本身沿用。
      */
     width: 1440,
     height: 880,
@@ -166,66 +192,52 @@ function createWindow(): void {
      * 窗口最窄能缩到多少。**v2-M5 从 760 提到 1100**（§7.3）。
      *
      * 760 那个数是 v2-M3 按旧布局（侧栏 + 单列正文 + tab 栏右侧的计时器）
-     * 一点点量出来的，算法和实测值留在 git 历史里。新布局是固定宽度的
-     * 三列（视频库 220 + 中列 + 字幕列 460），760 下三列根本排不开。
+     * 一点点量出来的，算法和实测值留在 git 历史里。
      *
-     * 1100 是交接包定的：≥1280 正常三列，1100–1280 之间视频库自动收成
-     * 48px 窄条，再窄就不允许了。
+     * 1100 最初是给三列布局定的（视频库 + 中列 + 字幕列）。v2.2 去掉了视频库那一列，
+     * 现在是两栏（视频 + 字幕栏，字幕栏 400–520px），1100 作为下限沿用：
+     * tests/e2e/layout.spec.ts 和 library.spec.ts 在这个宽度下验首屏和两栏都排得下、
+     * 不出横向滚动条。
      *
      * tests/e2e/study.spec.ts 的「最小窗口宽度下，计时器和 tab 标签不相交」
      * **不用改也跟得上**——它是从应用自己问 getMinimumSize()，
      * 而不是把数字写死在用例里。
      *
      */
-    minWidth: 1100,
+    /* v2.3 再抬到 1120：1100 时左栏 588 宽，跟读那一排五个按钮（约 601）放不下，「下一句」会掉到第二行。 */
+    minWidth: 1120,
     /**
-     * 最矮能缩到多少（BACKLOG #38，v2-M5 收尾实测后定）。
+     * 最矮能缩到多少（BACKLOG #38）。**v2.3 从 750 抬到 840。**
      *
-     * 判据和 minWidth 同一套（§5C ⑨）：内容不被挤压、不被切掉、不出现
-     * 为了装下而冒出来的滚动条。**逐页量，取最大值**：
+     * 判据：最窄（1100）的窗口里，视频满宽、**始终 16:9**，跟读控制最高的状态
+     * （已录下，有回听行）再加一条出错说明（录音满了 / 麦克风没拿到），整块看得见，
+     * 左栏不出滚动条。以前 750 的做法是让视频把高度让出来，结果视频被压扁、不是 16:9。
      *
-     * | 页面 | 临界高度 | 再矮一档 |
-     * |---|---|---|
-     * | 播放页（带视频 + 字幕 + 跟读开）| **682** | 680 → 中列出纵向滚动条，视频被挤成 553×311（本来 568×320）|
-     * | 设置页（五组全展开）| ≤420 | 量到 420 都没有够不着的内容 |
-     * | 生词本（带数据、展开卡片）| ≤420 | 同上 |
-     * | 复习（带数据、翻开答案）| ≤420 | 同上 |
+     * 1100 宽下实测（tests/e2e/layout.spec.ts 守着）：
      *
-     * 后三页**整列自己会滚**，矮下去只是要多滚两下，没有内容被切掉；
-     * 播放页不一样——视频是 16:9 固定比例，中列一旦装不下就出滚动条，
-     * 滚动条吃掉宽度、视频跟着变小，于是"窗口变矮"的表现是**视频变小**。
-     * 所以约束方是播放页的 682，取整到 **700**（18px 余量，和 minWidth
-     * 留 10px 是同一个理由：字体渲染在别的机器 / 别的系统字号下会差出几像素）。
+     * | 部分 | 高度 |
+     * |---|---|
+     * | 顶栏（两行） | 104.8 |
+     * | 左栏上边距 | 28 |
+     * | 视频（588 宽，16:9） | 330.7 |
+     * | 视频和跟读控制之间 | 18 |
+     * | 跟读控制：已录下 196.6 + 一条说明 106.8 | 303.4 |
+     * | 左栏下边距 | 40 |
+     * | **合计** | **824.9** |
      *
-     * ⚠️ **没有**为提示条留高度。实测提示条一条 40px，有它时临界高度抬到
-     * 722（量到 725 好、720 开始挤）。但到点提醒和录音已满都是**临时状态**，
-     * 为它们把下限抬到 770 等于让用户平时永远缩不到 700；而且那时的退化只是
-     * 中列滚动 + 视频小 9px，**没有任何内容够不着**，提示条一关就复原。
+     * 上表是 1100 宽时量的。宽度抬到 1120 后视频高了约 11px，所以下限跟着取 855，
+     * 仍留十几像素：字体渲染在别的机器、别的系统字号下会差出几像素。
+     * 13 寸 MacBook 默认缩放下可用高度约 875，放得下。
      *
-     * ⚠️ 量的时候重复踩了 §5C ⑨ 的坑：**第一版在空库上量**后三页，
-     * 一路绿到 480 等于没量。还踩了一个新的——第一版判据用"文档纵向溢出"，
-     * 而三列布局是满高 + 内部滚动，`document` 永远不溢出，所有采样都是 0。
-     * 高度这一侧真正会退化的是"内容被挤"，不是"页面变长"。
+     * 更宽的窗口里视频跟着变大，同样的高度就不够了。那时视频按剩下的高度反推宽度，
+     * 仍是 16:9、靠左（见 play.css 的 .ep-stage-wrap）。首次上手引导的横幅、第一次录完的提示
+     * 这类偶尔出现的东西也走这条路，不为它们再抬下限。
+     * 跟读控制还有一个 194 的最低高度，给「播放选项」浮层留地方（见 play.css 的 .ep-shadow），
+     * 它比上表的 303.4 小，不影响这个下限。
+     *
+     * 设置浮层、生词本、复习这几页本来就在自己的列里滚，最小窗口下没有内容被切掉。
      */
-    /*
-      ⚠️ **v2.1-M2-4 从 700 抬到 740。**
-
-      查词搜索框（§5.5）加在中列、卡片正上方，它**常驻**，实测吃掉 39px。
-
-      ⚠️ 临界点是 **750 不是 740**：光看"中列溢出"会得到 740，但那个高度下
-      视频已经被挤小了（320 → 311）——中列不溢出是**因为**视频让出了 9px。
-      layout.spec 那条用例把这两件事写成"同一件事的两面"，正是为了防这个。
-      从 880 往下量：740 → stage 311 / 溢出 0；**750 → stage 320 / 溢出 0**。
-
-      这和上面那段"不为提示条抬高度"**不矛盾，正相反**：提示条是临时状态
-      （到点提醒、录音已满），为它抬下限等于让用户平时永远缩不到 700；
-      而搜索框是**永远在那儿**的，不给它留高度就等于把下限定在一个
-      "一打开就溢出"的值上。永久元素占的高度要算进下限，临时状态不算。
-
-      是 layout.spec 的「在它允许的最矮处…中列也不出滚动条」当场抓出来的——
-      加搜索框时完全没想到会动到窗口下限。
-    */
-    minHeight: 750,
+    minHeight: 855,
     show: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.mjs'),
@@ -244,11 +256,32 @@ function createWindow(): void {
       additionalArguments: [
         ...(process.env.SHADOW_FAKE_PLAYER === '1' ? ['--shadow-fake-player'] : []),
         ...(app.isPackaged ? ['--shadow-packaged'] : []),
+        // 自检条默认不给人看（开发方式启动也一样）；排查问题和 E2E 用这个变量把它打开
+        ...(process.env.SHADOW_SELFCHECK === '1' ? ['--shadow-selfcheck'] : []),
+        // 网络闸开着（离线测试）：首屏推荐视频的缩略图不许真的去取，见 preload 的 noNetwork
+        ...(process.env.SHADOW_NO_NETWORK === '1' ? ['--shadow-no-network'] : []),
+        /*
+          第一次启动：渲染层第一帧就要画引导，而不是先闪一下首屏再盖上去——
+          所以和上面几条一样走旗标（同步），不另开一条要等的 IPC。
+        */
+        ...(onboardingPending(db) ? ['--shadow-first-run'] : []),
+        /*
+          启动加载画面的测试缝（见 src/components/Splash.tsx）：
+          `SHADOW_SPLASH=0` 不显示（四百多条用例不该每条都先等它淡出），
+          `SHADOW_SPLASH=stall` 让"就绪"永远不来（验 3 秒上限）。正常启动两个都没有。
+        */
+        ...(process.env.SHADOW_SPLASH === '0' ? ['--shadow-splash=off'] : []),
+        ...(process.env.SHADOW_SPLASH === 'stall' ? ['--shadow-splash=stall'] : []),
       ],
     },
   })
 
   mainWindow = win
+  /*
+    菜单栏跟着窗口装：「设置…」和「重新看一遍上手引导」都是发给这个窗口的。
+    不装的话用的是 Electron 的默认菜单（英文，还带着开发者工具）。
+  */
+  installAppMenu(menuCommandSink(() => mainWindow), () => youtubeLogin?.open())
   win.on('ready-to-show', () => win.show())
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null
@@ -322,21 +355,23 @@ function createWindow(): void {
 }
 
 /**
- * 麦克风权限（v1 VAD）。
+ * 麦克风权限（跟读录音）。
  *
  * Electron 默认**拒绝**渲染进程的所有权限请求，而且是**静默**拒绝：
- * `getUserMedia` 直接 reject，界面上什么都看不到，很容易误判成"VAD 挂了"。
+ * `getUserMedia` 直接 reject，界面上什么都看不到，很容易误判成"录音功能挂了"。
  *
  * 只放行 `media`，其余一律拒绝——白名单而不是黑名单：
  * 将来 Electron 加了新权限类型，默认不会被顺手放进来。
+ * 而且只放行**应用自己的页面**要的 `media`：同一个 session 里还有 YouTube 的 iframe、
+ * 「登录 YouTube」窗口里的 Google 网页，它们要麦克风 / 摄像头一律拒绝（services/permissions.ts）。
  *
  * ⚠️ 这只是**应用内**的那道闸。macOS 系统那道闸另算：
  * Info.plist 里必须有 NSMicrophoneUsageDescription（见 electron-builder.yml），
  * 缺了的话系统连授权弹窗都不弹，直接拒绝。
  */
-function allowMicrophone(): void {
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(permission === 'media')
+function allowMicrophone(appUrl: string): void {
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    callback(allowAppPermission(appUrl, permission, details.requestingUrl || wc.getURL()))
   })
   /**
    * 同一份白名单也要覆盖**同步检查**那条路。
@@ -347,7 +382,9 @@ function allowMicrophone(): void {
    * 白名单在后者那条路上就是空的——默认行为说了算，而默认行为**因平台而异**。
    * 两个给同一个答案，"只放行 media"这句话才在两条路上都成立。
    */
-  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media')
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) =>
+    allowAppPermission(appUrl, permission, requestingOrigin),
+  )
 }
 
 app.whenReady().then(async () => {
@@ -389,7 +426,7 @@ app.whenReady().then(async () => {
     rendererUrl = rendererServer.url
   }
 
-  allowMicrophone()
+  allowMicrophone(process.env['ELECTRON_RENDERER_URL'] ?? rendererUrl)
   const { dictService } = registerIpc()
 
   /**

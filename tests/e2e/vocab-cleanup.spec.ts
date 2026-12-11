@@ -9,6 +9,7 @@ import {
   test,
   waitReady,
   writeDb,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -111,7 +112,7 @@ async function start(page: Page, userDataDir: string, opts: BulkVocabOptions) {
   seed(userDataDir, opts)
   await page.reload()
   await waitReady(page)
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 }
@@ -125,7 +126,6 @@ async function settled(page: Page) {
 /** 划词 → 点「查词」→ 等卡片和提示都就绪 */
 async function openLookup(page: Page, index = 0) {
   await selectFirstWord(page, index)
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await settled(page)
 }
@@ -159,8 +159,8 @@ async function confirmText(page: Page): Promise<string | null> {
 
 const dueBadge = (page: Page) => page.getByTestId('tab-due-count')
 
-/** 查词卡片的正文那一块。⚠️ 只取直接子元素：词典块里面也有一个 `.lookup-body` */
-const cardBody = (page: Page) => page.locator('[data-testid="lookup-card"] > .lookup-body')
+/** 查词卡片的正文那一块：词典释义 */
+const cardBody = (page: Page) => page.getByTestId('lookup-card').getByTestId('dict-block')
 
 test.describe('查词弹窗里的清理提示（M5-4）', () => {
   test('999 条不提示；到 1,000 条，下一次查词弹窗里出现提示，写明不可恢复，不挡查词结果', async ({
@@ -191,13 +191,23 @@ test.describe('查词弹窗里的清理提示（M5-4）', () => {
     }
 
     // 不挡查词结果：标题行在它上面，查词正文在它下面、照常显示
-    const head = (await page.locator('.lookup-head').boundingBox())!
-    const box = (await notice(page).boundingBox())!
-    const body = cardBody(page)
-    await expect(body).toBeVisible()
-    const bodyBox = (await body.boundingBox())!
-    expect(box.y).toBeGreaterThanOrEqual(head.y + head.height)
-    expect(bodyBox.y).toBeGreaterThanOrEqual(box.y + box.height)
+    // 三个位置在同一帧里量：卡片一打开，字幕栏会平滑滚动把它带进视野，
+    // 分三次 boundingBox 量的话，两次之间卡片已经挪了几像素，比出来的上下关系是假的
+    await expect(cardBody(page)).toBeVisible()
+    const { head, box, body } = await page.evaluate(() => {
+      const rect = (sel: string) => {
+        const r = document.querySelector(sel)!.getBoundingClientRect()
+        return { top: r.top, bottom: r.bottom, height: r.height }
+      }
+      return {
+        head: rect('.ep-lookup-head'),
+        box: rect('[data-testid="vocab-cleanup"]'),
+        body: rect('[data-testid="lookup-card"] [data-testid="dict-block"]'),
+      }
+    })
+    expect(box.height).toBeGreaterThan(0)
+    expect(box.top).toBeGreaterThanOrEqual(head.bottom)
+    expect(body.top).toBeGreaterThanOrEqual(box.bottom)
   })
 
   test('稍后再说：不弹确认、一行不删、记下条数；再查词不出现，补到 1,100 条才再提醒', async ({

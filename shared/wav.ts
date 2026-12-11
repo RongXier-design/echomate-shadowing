@@ -1,19 +1,19 @@
 /**
- * 把 VAD 交回来的若干段 Float32 音频拼成一个 WAV 文件（v2-M4 §6.4）。
+ * 把麦克风采到的若干段 Float32 音频拼成一个 WAV 文件（v2-M4 §6.4）。
  *
  * ## 为什么是 WAV、为什么编码在这一层
  *
  * 格式由 §6.4 定：16kHz / 16-bit / 单声道。编码几十行、零依赖，播放直接用
  * `blob:`（现有 CSP 的 `media-src 'self' blob:` 已经允许）。压缩格式要么另开一路
- * `MediaRecorder`（和 VAD 不同步），要么引一个编码库——都不值得。
+ * `MediaRecorder`，要么引一个编码库——都不值得。
  *
- * 放在 `shared/` 而不是主进程：音频本来就在渲染进程（VAD 在那儿跑），
+ * 放在 `shared/` 而不是主进程：音频本来就在渲染进程（麦克风在那儿采），
  * 在那儿编好再把字节交给主进程写文件，**主进程就完全不用认识 Float32 和采样率**，
  * 它只管"把这串字节存成这个文件"。而放在 shared 里它是个纯函数，
  * vitest 在 node 里直接测得到——不需要麦克风、不需要 AudioContext。
  */
 
-/** vad-web 喂给 Silero 的采样率，也就是它交回来的音频的采样率 */
+/** 录音的采样率（§6.4）。src/recorder/mic.ts 按它采样 */
 export const WAV_SAMPLE_RATE = 16_000
 
 /** RIFF 头固定 44 字节：12(RIFF) + 24(fmt ) + 8(data 头) */

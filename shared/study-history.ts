@@ -4,7 +4,7 @@
  * 只做"一个毫秒数怎么分档、怎么写成字"，不认识日期、不认识时钟——
  * 日期在 shared/study-day.ts，"今天"在主进程的 IPC 层算。
  * 放在 shared/：确认框（渲染进程）和单测都要用同一份，两边各写一套的话
- * 格子里写的「41分」和总累计写的「41 分钟」会在某个边界上对不上。
+ * 格子的读屏文字和总累计写的「41 分钟」会在某个边界上对不上。
  *
  * 负数 / NaN / Infinity 一律按 0 算（2026-12-02 Xixi 定）：库里的 ms 来自累加，
  * 正常不会出现这些值；真出现了，当成"没有记录"比画出一个奇怪的档位安全。
@@ -58,24 +58,18 @@ export function formatStudyDuration(ms: number): string {
 }
 
 /**
- * 日历格子里的短写法（决定 8，格子约 48px 宽）。口径和 `formatStudyDuration` 一致，只是更短：
- *   · 0 → 空串（没有记录的格子**不写时长**，§9.2）
- *   · 不到 1 分钟 →「<1分」
- *   · < 1 小时 →「25分」
- *   · ≥ 1 小时 →「1时5分」，整点「2时」
+ * 浮层底下「累计 12 小时 40 分 · 共 18 天」那一行的时长（PopToday.dc.html）。
+ *
+ * 口径和 `formatStudyDuration` 完全一样，只有一处写法不同：带小时的时候分钟写「分」不写「分钟」
+ * ——那一行右边还要放下「清零」，「12 小时 40 分钟 · 共 18 天」在 380px 的浮层里太挤。
+ * 不满一小时照旧写「25 分钟」：单说「25 分」读起来像分数。
  */
-export function formatCellDuration(ms: number): string {
-  const v = clean(ms)
-  if (v === 0) return ''
-  const minutes = Math.floor(v / MINUTE_MS)
-  if (minutes === 0) return '<1分'
-  if (v < HOUR_MS) return `${minutes}分`
-  const h = Math.floor(minutes / 60)
-  const m = minutes % 60
-  return m === 0 ? `${h}时` : `${h}时${m}分`
+export function formatStudyTotal(ms: number): string {
+  const text = formatStudyDuration(ms)
+  return /小时 \d+ 分钟$/.test(text) ? text.slice(0, -1) : text
 }
 
-/* ───────── 日历格子用的日期（v2.1-M6-2）───────── */
+/* ───────── 日历格子的读屏文字（v2.1-M6-2）───────── */
 
 /**
  * 拆 `YYYY-MM-DD`。格式不对返回 null——调用方拿到的日期都来自主进程的 `recentDayKeys`，
@@ -85,27 +79,6 @@ function parseDayKey(day: string): { y: number; m: number; d: number } | null {
   const hit = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
   if (!hit) return null
   return { y: Number(hit[1]), m: Number(hit[2]), d: Number(hit[3]) }
-}
-
-/**
- * 星期几，**周一 = 0 … 周日 = 6**（日历按周一在前排，§9.2）。
- *
- * 只用日期字符串里的年月日构造一个本地日期再取 `getDay()`：这是**纯日历运算**，不读时钟、
- * 不关心"今天是哪天"，所以不违背 §9.2"渲染进程不做日期运算"的本意（那条防的是两边对"今天"理解漂开）。
- * 构造本地午夜在某些时区当天可能不存在（午夜切夏令时），`Date` 会顺延到当天 01:00，**仍是同一天**，星期不变。
- * 格式不对返回 0（排在周一那一列，不至于把整张表排乱）。
- */
-export function weekdayMon0(day: string): number {
-  const p = parseDayKey(day)
-  if (!p) return 0
-  return (new Date(p.y, p.m - 1, p.d).getDay() + 6) % 7
-}
-
-/** 格子里的日期（决定 8）：每月 1 号写「12/1」，其余只写日「28」 */
-export function cellDateLabel(day: string): string {
-  const p = parseDayKey(day)
-  if (!p) return ''
-  return p.d === 1 ? `${p.m}/1` : String(p.d)
 }
 
 /**

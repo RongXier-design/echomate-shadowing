@@ -201,8 +201,8 @@ test.describe('第 3 刀：asar 里没人 require 的包', () => {
    * 这里真的点两次页签——切页签要 React 重渲染，而生词本页要走到
    * `data-status="ready"` 得过一遍 store 和 IPC。光看首页可见证明不了"交互还在"。
    *
-   * protobufjs / onnxruntime-common / flatbuffers / long 那一组归
-   * tests/packaged/vad.spec.ts 管（它验的是模型和 wasm 真的加载得起来），这里不重复。
+   * （protobufjs / onnxruntime-common / flatbuffers / long 那一组是语音检测的依赖，
+   * v2.2 删掉自动跟读之后已经不在依赖树里了。）
    * @anthropic-ai/sdk 和 better-sqlite3 归下面那条「依赖是从包里解析出来的」。
    */
   test('砍完界面照样渲染，页签照样切', async ({ window }) => {

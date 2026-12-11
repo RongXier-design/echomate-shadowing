@@ -4,7 +4,6 @@ import {
   isSpeechUnit,
   nextUnitIndex,
   reachedUnitEnd,
-  unitsEndedBetween,
 } from '@shared/shadow'
 import type { ShadowUnit } from '@shared/types'
 
@@ -129,62 +128,5 @@ describe('跟读一整轮的推进顺序', () => {
     }
 
     expect(visited).toEqual([0, 1, 2])
-  })
-})
-
-/**
- * 「边听边揭」在普通播放下靠它判断该揭开谁（v2-M2 §4B.3）。
- *
- * ⚠️ 这个函数**只管区间**，不管"这一段是不是连续播过去的"——
- * 那条由 store/player.ts 的 lastTickMs 负责。拖进度条跳过的区间同样满足
- * 区间条件，而那些句子用户根本没听过。两边职责分清楚了才好各自测。
- */
-describe('unitsEndedBetween', () => {
-  it('跨过一句的句末就算这一句播完了', () => {
-    expect(unitsEndedBetween(units, 1800, 2100)).toEqual([0])
-  })
-
-  it('一跳跨过好几句时全都算（卡顿后补上的那一跳）', () => {
-    expect(unitsEndedBetween(units, 0, 7000)).toEqual([0, 1, 2])
-  })
-
-  it('左开右闭：endMs 等于右边界算播完，等于左边界不重复算', () => {
-    // 恰好停在 2000 这一跳：第 0 句算播完
-    expect(unitsEndedBetween(units, 1900, 2000)).toEqual([0])
-    // 下一跳从 2000 起，不能把第 0 句再算一次
-    expect(unitsEndedBetween(units, 2000, 2400)).toEqual([])
-  })
-
-  it('还没到任何句末时返回空', () => {
-    expect(unitsEndedBetween(units, 0, 1999)).toEqual([])
-    expect(unitsEndedBetween(units, 2100, 2400)).toEqual([])
-  })
-
-  it('区间为空或往回走时返回空（往回拖不会把中间那段重算一遍）', () => {
-    expect(unitsEndedBetween(units, 3000, 3000)).toEqual([])
-    expect(unitsEndedBetween(units, 5000, 1000)).toEqual([])
-  })
-
-  /**
-   * 最后一句的 endMs 可能**不小于**视频总长，永远等不到
-   * "播放位置超过它"的那一跳。播到底时右边界放开到 +∞。
-   */
-  it('右边界传 Infinity 时把剩下的都算播完（视频播到结尾）', () => {
-    expect(unitsEndedBetween(units, 6000, Number.POSITIVE_INFINITY)).toEqual([2])
-    expect(unitsEndedBetween(units, 1900, Number.POSITIVE_INFINITY)).toEqual([0, 1, 2])
-  })
-
-  it('最后一句结束时间等于视频总长时，不放开右边界就会漏掉它', () => {
-    const atEdge = [u(0, 0, 5000), u(1, 5000, 10_000)]
-    // 播放位置最多到 10000，闭区间右边界取 10000 时它是算到的……
-    expect(unitsEndedBetween(atEdge, 9800, 10_000)).toEqual([1])
-    // ……但超出总长的那种（endMs > 总长）就只能靠 Infinity
-    const beyond = [u(0, 0, 5000), u(1, 5000, 10_500)]
-    expect(unitsEndedBetween(beyond, 9800, 10_000)).toEqual([])
-    expect(unitsEndedBetween(beyond, 9800, Number.POSITIVE_INFINITY)).toEqual([1])
-  })
-
-  it('空数组不崩', () => {
-    expect(unitsEndedBetween([], 0, 10_000)).toEqual([])
   })
 })

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { hasOwnPunctuation } from '@shared/punctuation-rule'
-import type { CaptionsResult, Cue } from '@shared/types'
+import type { AppErrorCode, CaptionsResult, Cue } from '@shared/types'
 import { parseVideoId } from '@shared/youtube'
 import {
   CaptionsError,
@@ -202,6 +202,12 @@ export class FixtureCaptionsSource implements CaptionsSource {
     if (this.fixturePath === 'none') {
       throw new CaptionsError('NO_CAPTIONS', '该视频无可用字幕')
     }
+    /*
+      `fail:<错误码>`：每次都以这个码失败。断网、要登录、限流这些分支真实触发不起也不稳定，
+      而界面对每个码说的话不一样（shared/captions-failure.ts），得有办法逐个摆出来看。
+    */
+    const fail = /^fail:([A-Z_]+)$/.exec(this.fixturePath)
+    if (fail) throw new CaptionsError(fail[1] as AppErrorCode, `替身按要求失败：${fail[1]}`)
 
     const cues = parseJson3(await readFile(this.fixturePath, 'utf8'))
     return {

@@ -71,7 +71,7 @@ export interface SpeechDeps {
   synth: SpeechSynthesis
   /** 造一个 utterance。测试里换成假的 */
   makeUtterance(text: string): SpeechSynthesisUtterance
-  /** 外放开始前关麦、结束后开麦（见 player store 的 beginExternalAudio） */
+  /** 朗读开始 / 结束时各回调一次（界面据此显示「正在读」） */
   onStart(): void
   onEnd(): void
   setTimer(fn: () => void, ms: number): number
@@ -84,8 +84,7 @@ export interface SpeechDeps {
  * 它只保证两件事，而这两件事都是**坏起来静默**的那种：
  *
  * 1. **一次朗读最多发一次 `onEnd`。** `onend` / `onerror` / 兜底定时器
- *    三条路都可能回来，而 `endExternalAudio` 多发一次会把别人（比如回听）
- *    刚关上的麦提前打开。
+ *    三条路都可能回来，多发一次会把下一次朗读刚亮起来的「正在读」提前熄掉。
  * 2. **开始新一次之前先把上一次收掉。** 朗读中再点一次发音、或者点别的词，
  *    要 `cancel()` 旧的，并且**只发一次** `onEnd`——不是两次，也不是零次。
  */

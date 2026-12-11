@@ -15,25 +15,25 @@
   color-scheme: light;
   font-family: -apple-system, 'PingFang SC', system-ui, sans-serif;
 
-  --bg: #f6f8fb;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --surface-sunken: #f6f8fb;
-  --line: #dfe5ee;
-  --line-strong: #cbd3de;
+  --surface-sunken: #f4f4f4;
+  --line: #dfdfdf;
+  --line-strong: #8f8f8f;
 
-  --text: #1f2a37;
+  --text: #121212;
   /* 不是当前句的字幕：比正文浅一档（≈7:1），当前句才"跳"得出来 */
-  --text-reading: #4a5666;
-  --muted: #5d6b7c;
+  --text-reading: #666666;
+  --muted: #5a5a5a;
 
-  --accent: #8ab8ec;
-  --accent-strong: #2f6fb8;
-  --accent-soft: #e6f0fb;
-  --accent-hover: #f0f6fd;
-  --on-accent: #0f2a4a;
+  --accent: #121212;
+  --accent-strong: #121212;
+  --accent-soft: #f4f4f4;
+  --accent-hover: #f7f7f7;
+  --on-accent: #ffffff;
 
-  --primary: #2f6fb8;
-  --primary-hover: #285f9e;
+  --primary: #121212;
+  --primary-hover: #333333;
   --on-primary: #ffffff;
 
   --good: #2f8f4e;
@@ -45,16 +45,37 @@
   */
   --good-strong: #27773f;
   --good-soft: #e5f4ea;
-  --bad: #c8443b;
+  /* 红和黄用组件规范（Components.dc.html「颜色」）的值：录音、危险 #b3261e，提醒 #8a5a00 */
+  --bad: #b3261e;
   --bad-soft: #fbe9e7;
-  --warn: #9a6200;
+  --warn: #8a5a00;
   --warn-soft: #fbf0d9;
 
-  --mask: #d6dee9;
-  --mask-active: #bfcde0;
+  --mask: #dcdcdc;
+  --mask-active: #c4c4c4;
   /* 视频区的底。原来是 #000——浅色页面上一块纯黑太硬 */
-  --stage-bg: #e9eef5;
-  --overlay: rgba(31, 42, 55, 0.28);
+  --stage-bg: #ececec;
+  --overlay: rgba(18, 18, 18, 0.28);
+  /*
+    浮在内容上面的小面板（查词卡片、播放选项、遮盖选项）的投影：一层贴边的细影 + 一层散开的软影。
+    报纸式的界面别处都不用影子，这几处用：白底墨线压在白底的字上，没有影子就看不出它是浮着的、
+    底下还有东西（用户原话：「看不出来是悬浮的」）。
+  */
+  --shadow-float: 0 1px 2px rgb(18 18 18 / 0.08), 0 8px 28px rgb(18 18 18 / 0.16);
+
+  /*
+    报纸式排版（v2.2）新增的四个变量。
+
+    · --select / --on-select：**全应用唯一的蓝色**，只用在"被选中的词"上
+      （划词之后的查词气泡）。别的强调一律用墨色，蓝色因此一眼就是"你选的这个"。
+    · --serif：英文正文和大标题。全部是 macOS 自带字体，**不打包、不联网**：
+      英文走 New York / Iowan / Charter，中文走系统宋体。
+    · --display：报头专用的高对比衬线。
+  */
+  --select: #1a56c4;
+  --on-select: #ffffff;
+  --serif: ui-serif, 'New York', 'Iowan Old Style', Charter, Georgia, 'Songti SC', 'STSong', serif;
+  --display: 'Bodoni 72', Didot, 'Playfair Display', Georgia, 'Songti SC', serif;
 }
 
 * {
@@ -87,11 +108,6 @@ body,
   display: flex;
   flex-direction: column;
   height: 100%;
-}
-
-/* 提示条区域：有提示时才有高度，把下面的三列整体往下推 */
-.notices {
-  flex: none;
 }
 
 /*
@@ -136,24 +152,10 @@ h1 {
   flex: 1;
 }
 
-.page-head .badge {
+.page-head button.badge {
   cursor: pointer;
   font: inherit;
   font-size: 11px;
-}
-
-/*
-  设置面板的外层（v2-M5 第 2 步：面板从播放页提到了 App 那一层，
-  因为入口「设置」现在在顶栏上、三个页面都点得到）。
-
-  这一层只做一件事：把面板框回它原来在播放页里的宽度和边距
-  （.page.play-page 是 1140，padding 32/24），
-  这样"设置页只换配色、不改布局"那条还成立。
-*/
-.settings-layer {
-  max-width: 1140px;
-  margin: 0 auto;
-  padding: 32px 24px 0;
 }
 
 /* ---- 两个工具类（BACKLOG #36，归 M5）---- */
@@ -194,55 +196,10 @@ h1 {
   cursor: pointer;
 }
 
-/* ---- URL 输入 ---- */
-
-.url-bar {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.url-input {
-  flex: 1;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 13px;
-}
-
-.url-input:focus {
-  outline: none;
-  border-color: var(--accent-strong);
-  /* 浅底上光靠 1px 边框变色不够明显，补一圈 3px 的浅蓝光圈 */
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.url-bar button {
-  padding: 10px 20px;
-  border-radius: 8px;
-  border: none;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.url-bar button:hover:not(:disabled) {
-  background: var(--primary-hover);
-}
-
-.url-bar button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
 .alert {
   margin: 0 0 16px;
   padding: 10px 14px;
-  border-radius: 8px;
+  border-radius: 3px;
   border-left: 3px solid var(--bad);
   background: var(--bad-soft);
   font-size: 13px;
@@ -256,7 +213,7 @@ h1 {
 .note {
   margin: 0 0 12px;
   padding: 8px 14px;
-  border-radius: 8px;
+  border-radius: 3px;
   border-left: 3px solid var(--muted);
   /* 一层淡灰：它既可能落在白面板上、也可能落在 --bg 上，两种底色都要看得出来 */
   background: color-mix(in srgb, var(--muted) 10%, var(--surface));
@@ -270,48 +227,12 @@ h1 {
   position: relative;
   aspect-ratio: 16 / 9;
   width: 100%;
-  border-radius: 10px;
+  border-radius: 3px;
   overflow: hidden;
   background: var(--stage-bg);
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-/**
- * 还没加载视频（交接包 §5）：虚线框 + 下沉底色。
- *
- * 实心块读起来像"视频在这儿但没出来"（加载失败、黑屏），虚线框读起来是
- * "这个位置将来会有东西"。差别只在一条边框，但它是空状态唯一的语气。
- *
- * ⚠️ 挂在 `[data-empty='true']` 上、而不是写进 `.stage` 再在有视频时覆盖：
- * 覆盖那种写法会在播放器挂上来之后留一圈没撤干净的边框，
- * 而那种残留在截图里很难一眼看出来。
- */
-.stage[data-empty='true'] {
-  border: 1px dashed var(--line-strong);
-  background: var(--surface-sunken);
-}
-
-.stage-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 24px;
-  text-align: center;
-}
-
-.stage-empty-title {
-  margin: 0;
-  font-size: 15px;
-  color: var(--text-reading);
-}
-
-.stage-empty-hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 /* 播放器挂载点：React 不管它的子树，适配器独占 */
@@ -351,305 +272,6 @@ h1 {
   letter-spacing: 0.08em;
 }
 
-.status-line {
-  margin: 8px 2px 0;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.vid {
-  font-family: ui-monospace, SFMono-Regular, monospace;
-}
-
-/* ---- 控制条 ---- */
-
-.controls {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 14px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  /* 白底 + 1px 描边（交接包 §5）。中列透出 --bg，白底自己分不出边界——
-     压暗到 .55 的空状态下那条白带几乎和背景融在一起 */
-  border: 1px solid var(--line);
-  background: var(--surface);
-}
-
-/**
- * 没加载视频时整条压暗（交接包 §5）。
- *
- * ⚠️ 这条**只管看得见的那一半**。真正"点不动"靠的是每个控件自己的
- * `disabled` 属性——用 `pointer-events: none` 代替的话，控件在 DOM 上
- * 仍然是可用的，读屏会照常播报"播放按钮"，键盘 Tab 也还能聚焦到它。
- */
-.controls[data-empty='true'] {
-  opacity: 0.55;
-}
-
-.play-toggle {
-  width: 40px;
-  height: 40px;
-  flex: none;
-  border-radius: 50%;
-  border: none;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.play-toggle:hover:not(:disabled) {
-  background: var(--primary-hover);
-}
-
-.play-toggle:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.clock {
-  flex: none;
-  min-width: 48px;
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 12px;
-  color: var(--muted);
-  text-align: center;
-}
-
-.seek {
-  flex: 1;
-  accent-color: var(--primary);
-  cursor: pointer;
-}
-
-.seek:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
-
-/* ---- 跟读卡片（v2-M5 §7.1，交接包 6a。原来是一条 .shadow-bar）---- */
-
-/*
-  字幕列里**最醒目的那张卡**。四行，从上到下：
-    1 两个开关 + 右端的录音标记
-    2 状态（在哪一句 / 该不该你了）+ 右端的进度
-    3 ↺ 重复本句 + 继续 ▶
-    4 回听（只在停在句末、而且这句有录音时出现）
-
-  三种外观由 data-mode / data-paused 决定，见下面三条规则。
-*/
-.shadow-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease;
-}
-
-/* 跟读模式关着：整张卡退到背景里去 */
-.shadow-bar[data-mode='false'] {
-  opacity: 0.85;
-}
-
-/*
-  停在句末 = **"该你了"**。整张卡换成浅蓝底 + 强调色边框。
-  这是右列最重要的一个信号，所以用的是整块的底色变化而不是一个小标记。
-*/
-.shadow-bar[data-paused='true'] {
-  border-color: var(--accent-strong);
-  background: var(--accent-soft);
-}
-
-.shadow-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-/* 把后面的东西推到行尾（录音标记、进度） */
-.shadow-row-end {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.shadow-switches {
-  gap: 16px;
-}
-
-/* 第 4 行「回听」上面那条细分隔线 */
-.shadow-review {
-  padding-top: 10px;
-  border-top: 1px solid color-mix(in srgb, var(--accent-strong) 25%, transparent);
-}
-
-.shadow-row-label {
-  flex: none;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
-
-/* 跟读模式关着时那一句说明 */
-.shadow-off-hint {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-
-/* ---- 第 2 行：状态 ---- */
-
-.shadow-state {
-  min-width: 0;
-  font-size: 15px;
-  color: var(--text);
-}
-
-.shadow-state-main {
-  font-weight: 600;
-}
-
-.shadow-state-sub {
-  font-size: 13px;
-  color: var(--muted);
-}
-
-/* 停在句末时那半句提示用强调色——它说的是"接下来该按什么" */
-.shadow-state-sub.cue {
-  color: var(--accent-strong);
-}
-
-/* 行尾的「5 / 381」。等宽数字，秒数跳动时不左右抖 */
-.shadow-progress {
-  margin-left: auto;
-  flex: none;
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-/* 「空格」那个键帽 */
-.kbd {
-  padding: 1px 6px;
-  border: 1px solid var(--accent-strong);
-  border-radius: 4px;
-  background: var(--surface);
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 11px;
-}
-
-.shadow-hint {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-/* 「录音开着」前面那个 7px 的点 */
-.dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 5px;
-  border-radius: 50%;
-  vertical-align: baseline;
-}
-
-.dot.bad {
-  background: var(--bad);
-}
-
-.record-live {
-  white-space: nowrap;
-}
-
-/* ---- 开关（跟读模式 / 自动跟读）---- */
-
-.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-}
-
-.switch:disabled {
-  cursor: not-allowed;
-}
-
-.switch-track {
-  position: relative;
-  flex: none;
-  width: 30px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--line-strong);
-  transition: background-color 0.15s ease;
-}
-
-.switch.on .switch-track {
-  background: var(--accent-strong);
-}
-
-.switch:disabled .switch-track {
-  opacity: 0.5;
-}
-
-.switch-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
-  transition: left 0.15s ease;
-}
-
-.switch.on .switch-knob {
-  left: 14px;
-}
-
-.switch-label {
-  font-size: 13px;
-  color: var(--text);
-  white-space: nowrap;
-}
-
-.switch.on .switch-label {
-  font-weight: 600;
-}
-
-.switch:disabled .switch-label {
-  color: var(--muted);
-}
-
-.switch:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-
-/* 动画关掉时轨道和圆点直接跳到位，不做补间 */
-@media (prefers-reduced-motion: reduce) {
-  .switch-track,
-  .switch-knob {
-    transition: none;
-  }
-}
-
 /* ---- 分段控件（页面标签、字幕遮盖）---- */
 
 .seg {
@@ -657,18 +279,14 @@ h1 {
   flex: none;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 3px;
   background: var(--surface-sunken);
-}
-
-.seg[data-dim='true'] {
-  opacity: 0.45;
 }
 
 .seg-btn {
   padding: 4px 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: 3px;
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -692,222 +310,7 @@ h1 {
   cursor: not-allowed;
 }
 
-/* ---- 自动跟读（v1-M5）的状态指示 ---- */
-
-/*
-  这一小块是用户判断"它到底有没有在听"的唯一依据，所以要比普通提示更显眼，
-  并且**三个子状态各有自己的颜色**——都用同一个灰色的话，
-  "等你开口"和"读完了"在眼角余光里根本分不出来。
-*/
-.shadow-hint.auto {
-  padding: 3px 8px;
-  border-radius: 999px;
-  font-variant-numeric: tabular-nums;
-  background: color-mix(in srgb, var(--muted) 12%, var(--surface));
-}
-
-.shadow-bar[data-vad-phase='wait_speech'] .shadow-hint.auto {
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-}
-
-/* 正在听：呼吸动画。静态色块看不出"它活着"，而这正是用户最想知道的 */
-.shadow-bar[data-vad-phase='speaking'] .shadow-hint.auto {
-  color: var(--warn);
-  background: var(--warn-soft);
-  animation: vad-listening 1.1s ease-in-out infinite;
-}
-
-.shadow-bar[data-vad-phase='silence'] .shadow-hint.auto {
-  color: var(--good-strong);
-  background: var(--good-soft);
-}
-
-@keyframes vad-listening {
-  50% {
-    opacity: 0.55;
-  }
-}
-
-/* 动画会让对光敏感的人不舒服，系统里关了就别放 */
-@media (prefers-reduced-motion: reduce) {
-  .shadow-bar[data-vad-phase='speaking'] .shadow-hint.auto {
-    animation: none;
-  }
-}
-
-.shadow-btn {
-  padding: 8px 14px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 13px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-/* 「继续 ▶」占满这一行剩下的宽度 */
-.shadow-btn.grow {
-  flex: 1;
-  min-width: 0;
-}
-
-.shadow-btn:hover:not(:disabled) {
-  border-color: var(--accent-strong);
-}
-
-.shadow-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-/*
-  只有停在句末时「继续 ▶」才是这个样子（见 PlayerControls 的注释）。
-  它要是右列最醒目的按钮——那正是"该你了"的落点。
-*/
-.shadow-btn.primary {
-  padding: 9px 16px;
-  border-radius: 8px;
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--on-primary);
-  font-size: 14px;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(15, 42, 74, 0.25);
-}
-
-.shadow-btn.primary:hover:not(:disabled) {
-  background: var(--primary-hover);
-  border-color: var(--primary-hover);
-}
-
-.badge.toggle:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-/* ---- 字幕面板 ---- */
-
-/*
-  还没加载视频时的字幕区（交接包 6b）。正中两行字，告诉用户
-  这里会显示什么、能怎么用——空白一片的话这一列看起来像坏了。
-*/
-.transcript-empty {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 24px;
-  text-align: center;
-}
-
-.transcript-empty-title {
-  margin: 0;
-  font-size: 14px;
-  color: var(--text-reading);
-}
-
-.transcript-empty-hint {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-
-/* 没字幕可遮时整行压暗——它仍然看得见，但点了没有意义 */
-.mask-bar[data-idle='true'] {
-  opacity: 0.55;
-}
-
-/* 没有字幕可跟读时整张卡压暗（交接包 01 号状态） */
-.shadow-bar[data-has-units='false'] {
-  opacity: 0.6;
-}
-
-/* 字幕列的下半截：头部一行 + 可滚动的全文 */
-.transcript {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  margin-top: 0;
-}
-
-/*
-  字幕信息行（交接包 6a 最后一段）。
-
-  ⚠️ **不换行**（没有 flex-wrap）：460px 宽下它必须一行放得下，
-  这正是把那一排徽章收进「更多…」的原因。真放不下时让左边那段
-  省略号截断，而不是折行把全文挤下去。
-*/
-.transcript-head {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  /* 左右和上面的工具区对齐；底边是工具区和可滚动全文之间那条线 */
-  padding: 10px 16px 12px;
-  border-bottom: 1px solid var(--line);
-  font-size: 11px;
-}
-
-.transcript-summary {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-}
-
-.transcript-more {
-  flex: none;
-  padding: 3px 6px;
-  border: none;
-  border-radius: 6px;
-  background: none;
-  color: var(--accent-strong);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.transcript-more:hover,
-.transcript-more[data-open='true'] {
-  background: var(--accent-soft);
-}
-
-/* ---- 「更多…」浮层 ---- */
-
-/*
-  ⚠️ `right: 16px` 不是 0：这一层的定位参照是 .transcript-head 的
-  **padding box**，而那个盒子的右边就是字幕列的右边缘。写 0 的话浮层会
-  整个贴死在列边上（看起来像被裁掉了一条边，投影也没地方落）。
-  16 等于信息行自己的右内边距，于是浮层正好右对齐到「更多…」按钮，
-  和列边缘留出同样的 16px。
-*/
-.info-pop {
-  position: absolute;
-  top: calc(100% - 4px);
-  right: 16px;
-  z-index: 30;
-  width: 220px;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 6px 20px rgba(31, 42, 55, 0.12);
-}
-
-.info-pop-head {
-  margin: 2px 6px 6px;
-  font-size: 11px;
-  color: var(--muted);
-}
+/* ---- 「遮盖选项」浮层里的字幕信息 ---- */
 
 /*
   键值对。grid 而不是两个浮动的 span：值要在右边对齐成一列，
@@ -931,21 +334,6 @@ h1 {
   margin: 0;
   text-align: right;
   color: var(--text);
-}
-
-.info-pop-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 6px 6px 2px;
-  border-top: 1px solid var(--line);
-}
-
-.info-pop-note {
-  padding: 3px 0;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 /* 浮层里的操作：长得像链接，不是又一个按钮 */
@@ -972,147 +360,9 @@ h1 {
   font-size: 11px;
 }
 
-.badge.toggle {
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-}
-
-.badge.toggle.on {
-  border-color: var(--accent-strong);
-  color: var(--accent-strong);
-}
-
-/*
-  查词气泡放在滚动容器外面，见 TranscriptPanel 里的说明——
-  所以这一层要 position: relative 当定位参照。
-  flex 那三行是 v2-M5 加的：它夹在 .transcript 和可滚动的 .transcript-body
-  之间，不撑开的话全文拿不到高度，整列会塌成内容高。
-*/
-.transcript-body-wrap {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-
-.lookup-trigger {
-  position: absolute;
-  z-index: 5;
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: none;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 4px 14px rgba(31, 42, 55, 0.16);
-  white-space: nowrap;
-}
-
-.lookup-trigger:hover {
-  background: var(--primary-hover);
-}
-
-/*
-  整篇文本：**一句一行**。
-  跟读是一句一句地读，眼睛要能一眼锁定"我现在在读哪句"。
-  挤成一整段时，当前句的高亮会横跨两三行、还和前后半句黏在一起，
-  找行、回切、划词全都变难。
-*/
-/*
-  全文。高度**由字幕列剩下多少决定**，不再写死 420px——
-  写死的话窗口拉高了下面是一片空白，而字幕还是只能看 420px。
-  边框也去掉了：它现在是字幕列的下半截，不是页面中间一个独立的盒子。
-*/
-.transcript-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 8px 8px 0;
-  background: var(--surface);
-  font-size: 15px;
-  line-height: 1.7;
-  scroll-behavior: smooth;
-}
-
-.sentence {
-  display: block;
-  cursor: pointer;
-  border-radius: 6px;
-  padding: 5px 12px;
-  /* 未选中时也留出左边这道竖条的位置，高亮时才不会整行横跳 */
-  border-left: 2px solid transparent;
-  transition:
-    background-color 0.15s,
-    color 0.15s;
-  /*
-    不是当前句的颜色。深色时期用的是 --muted（那是标签色），浅底下太浅、
-    整篇读下来累——换成专门的 --text-reading（≈7:1），
-    它比正文浅一档，但仍然是"能长时间读的正文"。
-  */
-  color: var(--text-reading);
-}
-
-.sentence:hover {
-  background: var(--accent-hover);
-  color: var(--text);
-}
-
-.sentence:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 1px;
-}
-
-/* 当前正在讲的那一句 */
-.sentence[data-active='true'] {
-  background: var(--accent-soft);
-  color: var(--text);
-  border-left-color: var(--accent-strong);
-}
-
 .code {
   font-family: ui-monospace, SFMono-Regular, monospace;
   color: var(--muted);
-  font-size: 11px;
-}
-
-/* ---- 查词卡片 ---- */
-
-.lookup-card {
-  display: block;
-  margin-top: 20px;
-  padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-}
-
-.lookup-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.lookup-head h2 {
-  flex: 1;
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.lookup-head .badge {
-  cursor: default;
-}
-
-.lookup-head [data-testid='lookup-close'] {
-  cursor: pointer;
-  font: inherit;
   font-size: 11px;
 }
 
@@ -1140,64 +390,31 @@ h1 {
   font-size: 11px;
 }
 
-/* ---------------------------------------------------------------------------
-   词典那一块（v2.1-M2-4）。
-
-   层次上有三档，从强到弱：
-     1. 词条本身的释义        14px，正文色           —— 用户查的就是这个
-     2. 「也可能是 X 的过去式」 12px，--muted         —— 第二答案的引子
-     3. 第二答案的释义         13px，--text-reading  —— 比主释义弱一档
-
-   第 3 档用 --text-reading（≈7:1，字幕那一档）而不是 --muted：
-   它是**要读的内容**，不是元信息，压到 --muted 会读不下去；
-   但也不能和主释义一样重，否则查"锯子"的人先读到一堆 see 的释义。
-   --------------------------------------------------------------------------- */
-/* 查词搜索框（v2.1-M2-4 §5.5）。中列底部、卡片正上方 */
-.dict-search {
-  display: flex;
-  gap: 7px;
-  margin-top: 20px;
-}
-
-.dict-search input {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 11px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
+/* 带字的朗读按钮（「朗读整句」）：图标和查词卡片里的同一个，方角、墨线，和别的次要按钮一套 */
+.pron .badge.speak-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--text);
+  border-radius: 3px;
   background: var(--surface);
   color: var(--text);
-  font: inherit;
   font-size: 13px;
 }
 
-.dict-search input::placeholder {
-  color: var(--muted);
+.pron .badge.speak-btn:hover:not(:disabled) {
+  background: var(--surface-sunken);
 }
 
-.dict-search input:focus {
-  outline: none;
-  border-color: var(--accent-strong);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+.pron .badge.speak-btn[data-speaking='true'] {
+  background: var(--text);
+  color: var(--surface);
 }
 
-.dict-search button {
-  padding: 7px 14px;
-  border: 0;
-  border-radius: 7px;
-  background: var(--primary);
-  color: var(--on-primary);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.dict-search button:hover:not(:disabled) {
-  background: var(--primary-hover);
-}
-
-.dict-search button:disabled {
-  opacity: 0.35;
+.pron .badge.speak-btn:disabled {
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
@@ -1309,7 +526,7 @@ h1 {
 .ai-note {
   margin: 0 0 14px;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: 3px;
   border-left: 3px solid var(--muted);
   background: color-mix(in srgb, var(--muted) 10%, var(--surface));
   color: var(--muted);
@@ -1390,7 +607,7 @@ h1 {
   margin: 0 0 12px;
   padding: 10px 14px;
   border-left: 3px solid var(--accent-strong);
-  border-radius: 0 6px 6px 0;
+  border-radius: 0;
   background: var(--accent-soft);
   font-size: 15px;
   line-height: 1.7;
@@ -1442,88 +659,6 @@ h1 {
   line-height: 1.7;
 }
 
-.lookup-foot {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.lookup-foot button.ghost {
-  background: transparent;
-  border: 1px solid var(--line);
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.lookup-foot button.ghost:hover {
-  border-color: var(--accent-strong);
-  color: var(--accent-strong);
-}
-
-.lookup-foot button,
-.settings-foot button {
-  padding: 8px 16px;
-  border-radius: 8px;
-  border: none;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.lookup-foot button:hover:not(:disabled):not(.ghost):not([data-saved='true']),
-.settings-foot button:hover:not(:disabled):not(.danger) {
-  background: var(--primary-hover);
-}
-
-.lookup-foot button:disabled,
-.settings-foot button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/*
-  绿底白字：用深一档的 --good-strong，见 :root 里那段分工说明。
-
-  ⚠️⚠️ **颜色和描边必须一起写死**（Xixi 2026-11-06 看截图 24 指出）。
-  原来这条只改 background：收藏按钮带 `.ghost` 时，`.ghost` 的
-  `color: var(--muted)` 和那条浅灰描边**特异性相同、写在前面**，于是
-  background 被换成深绿、文字还是灰的——**深绿底上的 #5d6b7c 大约 1.6:1，
-  基本看不清**。M3-4 之前「已收藏」几乎只出现在非 ghost 的那个按钮上，
-  所以一直没撞到；现在词典卡那个 ghost 按钮成了唯一的收藏入口。
-  （:root 的分工：绿底白字用 --good-strong —— 白字压在上面 4.8:1。）
-*/
-.lookup-foot button[data-saved='true'],
-.lookup-foot button.ghost[data-saved='true'] {
-  background: var(--good-strong);
-  border: 1px solid var(--good-strong);
-  color: var(--on-primary);
-  font-weight: 600;
-  opacity: 1;
-}
-
-.lookup-card .alert button {
-  margin-top: 8px;
-  padding: 5px 12px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--text);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-/* ---- 设置页 ---- */
-
-.settings {
-  margin-bottom: 20px;
-  padding: 16px 18px;
-  border: 1px solid var(--accent-strong);
-  border-radius: 10px;
-  background: var(--surface);
-}
-
 .settings-head {
   display: flex;
   align-items: center;
@@ -1544,73 +679,6 @@ h1 {
   font-size: 11px;
 }
 
-.settings .field {
-  display: block;
-  margin-bottom: 12px;
-}
-
-.settings .label {
-  display: block;
-  margin-bottom: 5px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.settings input[type='text'],
-.settings input[type='password'] {
-  width: 100%;
-  padding: 8px 11px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 13px;
-}
-
-.settings input:focus {
-  outline: none;
-  border-color: var(--accent-strong);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.radios {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-}
-
-.radios label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  cursor: pointer;
-}
-
-.presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: -6px 0 12px;
-}
-
-.presets .badge {
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-}
-
-.presets .badge:hover {
-  border-color: var(--accent-strong);
-  color: var(--accent-strong);
-}
-
-.key-status {
-  margin: 0 0 14px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
 .alert.inline {
   display: block;
   margin: 6px 0 0;
@@ -1627,29 +695,13 @@ h1 {
   background: var(--warn-soft);
 }
 
-.settings-foot {
-  display: flex;
-  gap: 8px;
-}
-
-.settings-foot button.danger {
-  background: transparent;
-  border: 1px solid var(--bad);
-  color: var(--bad);
-}
-
 .ok-line {
   margin: 12px 0 0;
   padding: 8px 12px;
-  border-radius: 7px;
+  border-radius: 3px;
   border-left: 3px solid var(--good);
   background: var(--good-soft);
   font-size: 12px;
-}
-
-.hint {
-  margin: 14px 0 0;
-  line-height: 1.7;
 }
 
 /* ---- 页脚自检条 ---- */
@@ -1678,6 +730,14 @@ h1 {
   display: none;
 }
 
+/*
+  开发方式启动时也默认藏：不藏的话，开发时看到的界面底部永远多出四行路径和版本号，
+  和用户拿到的不一样。排查时用 SHADOW_SELFCHECK=1 打开；出问题时照样现身。
+*/
+.selfcheck[data-show='false']:not([data-degraded='true']) {
+  display: none;
+}
+
 .checks {
   list-style: none;
   margin: 0;
@@ -1692,14 +752,14 @@ h1 {
   align-items: center;
   gap: 6px;
   padding: 5px 10px;
-  border-radius: 6px;
+  border-radius: 3px;
   background: var(--surface);
   font-size: 11px;
 }
 
 .mini-btn {
   padding: 2px 8px;
-  border-radius: 5px;
+  border-radius: 3px;
   border: 1px solid var(--line);
   background: transparent;
   color: var(--muted);
@@ -1841,13 +901,6 @@ h1 {
   gap: 12px;
 }
 
-.topbar-sep {
-  flex: none;
-  width: 1px;
-  height: 20px;
-  background: var(--line);
-}
-
 /*
   顶栏右侧那个「设置」。沿用 .badge 的样子，但 .badge 本身是给 <span> 写的，
   当按钮用要自己把浏览器的默认按钮外观摘掉（原来这三行在 .page-head .badge 上，
@@ -1870,7 +923,7 @@ h1 {
   display: flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
+  border-radius: 3px;
   border: 1px solid var(--line);
   background: var(--surface-sunken);
 }
@@ -1881,7 +934,7 @@ h1 {
   gap: 6px;
   padding: 5px 18px;
   border: none;
-  border-radius: 7px;
+  border-radius: 3px;
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -1901,25 +954,13 @@ h1 {
   box-shadow: 0 1px 2px rgba(31, 42, 55, 0.12);
 }
 
-/* 今天有多少条要复习——不点进去也看得到，不然复习页就等于不存在 */
-.tab-badge {
-  /* 间距由 .tab 的 gap 给，这里不能再留 margin，否则角标会偏右 */
-  padding: 1px 6px;
-  border-radius: 9px;
-  /* 这里的 --accent 是"浅蓝填充"那个用途，配 --on-accent 的深蓝字 */
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 11px;
-  font-weight: 600;
-}
-
 /* ---- 生词本 ---- */
 
 .vocab-search {
   width: 100%;
   padding: 9px 12px;
   margin-bottom: 16px;
-  border-radius: 8px;
+  border-radius: 3px;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text);
@@ -1934,7 +975,7 @@ h1 {
 
 .vocab-item {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 3px;
   margin-bottom: 8px;
   background: var(--surface);
 }
@@ -1971,7 +1012,7 @@ h1 {
 .review-card {
   padding: 24px 22px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 3px;
   background: var(--surface);
 }
 
@@ -1987,23 +1028,6 @@ h1 {
   margin: 10px 0 0;
 }
 
-.reveal {
-  margin-top: 18px;
-  width: 100%;
-  padding: 11px;
-  border-radius: 8px;
-  border: 1px solid var(--accent-strong);
-  background: none;
-  color: var(--accent-strong);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.reveal:hover {
-  background: var(--accent-soft);
-}
-
 .review-grades {
   display: flex;
   gap: 10px;
@@ -2012,102 +1036,10 @@ h1 {
   border-top: 1px solid var(--line);
 }
 
-.grade {
-  flex: 1;
-  padding: 11px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.grade:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 /* 三档给三种颜色：评分是这个页面唯一的动作，别让人还得读字才知道点哪个 */
 .grade-forgot:hover { border-color: var(--bad); color: var(--bad); }
 .grade-vague:hover { border-color: var(--muted); }
 .grade-known:hover { border-color: var(--good); color: var(--good-strong); }
-
-/* ---- 设置页里的复习分组 ---- */
-
-.settings-group {
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-
-.settings-group h3 {
-  margin: 0 0 12px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.settings-group label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-/*
-  BACKLOG #47（2026-10-16 Xixi 真机发现，归 v2-M5）。
-
-  ⚠️ `padding: 0` 和 `background: none` 是**修缺陷**，不是整洁：
-  `.row` 这个类名还被自检条用着（`.row { padding: 5px 10px; background: --surface }`，
-  那里是一枚枚小胶囊），而这一组当初复用了同一个类名、只覆盖了 display 和 gap。
-  于是「已占用」「最多占用」那两行的内容被那 10px 内边距推进去，
-  和上下两段说明文字（顶在分组左边缘）**差了 10px**，看起来像没对齐。
-
-  底色一并去掉：白底压在白面板上本来就看不见，留着只会让人以为这行是个卡片。
-*/
-.settings-group .row {
-  display: flex;
-  gap: 6px;
-  padding: 0;
-  background: none;
-}
-
-.settings-group input[type='number'] {
-  width: 80px;
-  padding: 6px 9px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 13px;
-}
-
-.settings-group .hint {
-  margin: 0 0 14px;
-  font-size: 11px;
-  line-height: 1.6;
-}
-
-/* ---- 设置页里的「关于我」（v2.1-M4-4）---- */
-
-.about-me textarea {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 84px;
-  padding: 8px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.6;
-  resize: vertical;
-}
 
 /* 计数在左、保存在右：计数贴着文本框，是"写了多少"的直接读数 */
 .about-me-bar {
@@ -2147,70 +1079,10 @@ h1 {
 .about-me-over {
   margin: 0 0 8px;
   padding: 6px 10px;
-  border-radius: 7px;
+  border-radius: 3px;
   border-left: 3px solid var(--warn);
   background: var(--warn-soft);
   font-size: 12px;
-}
-
-/* ---- 设置页里的跟读断句分组（M8）---- */
-
-/* LLM 那一组原先没有小标题（整页只有它一组）。现在有三组了，给它补一个 */
-.settings .group-head {
-  margin: 0 0 12px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-/*
-  标签固定宽度，三个滑块的起点才能对齐成一列。
-
-  ⚠️ 必须用类名选，**不能**写成 `.settings-group label > :first-child`：
-  复习那一组的 label 里第一个节点是文本「节奏」（文本节点不算 :first-child），
-  于是那条规则会命中后面那排节奏按钮，把它们压成 96px 宽、字一个个竖着排。
-*/
-.knob-label {
-  flex: 0 0 96px;
-}
-
-.settings-group input[type='range'] {
-  flex: 1;
-  accent-color: var(--primary);
-}
-
-/* 读数用等宽数字，拖滑块时数字不会左右抖 */
-.settings-group output {
-  flex: 0 0 62px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  color: var(--text);
-}
-
-/*
-  换讲话人：句首显示 `>>`（R0，v2-M1）。
-
-  曾经是一条横线，换掉了——横线在排版里表示"换内容 / 换段落"，
-  而这里要说的是"换人说话"。`>>` 正是字幕里表示换人的通用写法，
-  也正是 YouTube ASR 自己用的那个记号。
-
-  ⚠️ **必须用伪元素，不能把 `>>` 放回 unit.text。**
-  那段文本同时是三样东西的来源：断句的词数、查词的上下文
-  （.sentence 的 textContent）、生词本里存的 context。
-  `>>` 掺进去会让"≤2 词附和"多数一个词、让模型把记号当语境、
-  让生词本存下带 `>>` 的句子——**而这三处都不会报错**。
-  伪元素的内容不进 textContent、也不进 window.getSelection()，
-  连带着"不能被选中复制"，这条污染在结构上就不可能发生。
-
-  第一句是换人开头时**也显示**：记号标在句子前面，开头显示是自然的
-  （横线不一样——悬在全文开头上方没有意义，所以那时第一句是跳过的）。
-
-  样式只做到"看得清、不抢戏"，真正的视觉设计留给 M5。
-*/
-.sentence[data-speaker-change='true']::before {
-  content: '>> ';
-  color: var(--muted);
-  font-weight: 600;
 }
 
 /* ---- 播放页：顶栏 + 三列（v2-M5 §7.1 第 1 条）---- */
@@ -2228,254 +1100,6 @@ h1 {
   flex-direction: column;
 }
 
-/*
-  三列。**列之间不留间隙**，用 1px 竖线分开（视频库 border-right、
-  字幕列 border-left）——交接包的要求：两侧是白面板，中列透出 --bg。
-
-  position: relative 是给窄窗口下浮起来的视频库当定位参照的
-  （.library.floating），不能去掉。
-*/
-.play-body {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: stretch;
-}
-
-.play-main {
-  flex: 1;
-  /* 没有它的话，flex 子项的最小宽度是内容宽度，长字幕会把整列撑出横向滚动 */
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  overflow-y: auto;
-}
-
-/* 中列里原来靠 margin 拉开的间距，现在交给 gap，免得上下各一套 */
-.play-main > .url-bar {
-  margin-bottom: 0;
-}
-
-.play-main > .controls {
-  margin-top: 0;
-}
-
-/* ---- 右列：字幕列（固定 460，不做拖拽调宽，§7.2）---- */
-
-.transcript-col {
-  flex: 0 0 460px;
-  width: 460px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-left: 1px solid var(--line);
-  background: var(--surface);
-}
-
-/*
-  工具区**不滚动**，下面的全文自己滚（交接包 6a/6b）。
-  这一步里面装的还是旧的跟读条和遮盖条，样子下一步再收拾。
-*/
-.transcript-tools {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px 16px 0;
-}
-
-
-
-/* ---- 左列：视频库（v2-M2 §4A.4 的临时样式在 v2-M5 重做）---- */
-
-.library {
-  flex: 0 0 220px;
-  width: 220px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid var(--line);
-  background: var(--surface);
-  padding: 14px 12px;
-}
-
-/*
-  窄条。只剩一个「›」，宽度 48。
-  列表那些东西在 JSX 里就不渲染了，不是在这儿用 CSS 藏起来——
-  藏起来的话 48px 的窄条里仍然挂着一堆 data-testid。
-*/
-.library.rail {
-  flex: 0 0 48px;
-  width: 48px;
-  align-items: center;
-  padding: 14px 0;
-}
-
-/*
-  窄窗口下临时展开：浮在中列上面，不把三列挤变形。
-  左边空出来的 48px 由 .library-gutter 占住，所以开关浮层时中列不会左右跳。
-*/
-.library.floating {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  z-index: 40;
-  box-shadow: 0 6px 20px rgba(31, 42, 55, 0.12);
-}
-
-.library-gutter {
-  flex: 0 0 48px;
-  width: 48px;
-  border-right: 1px solid var(--line);
-  background: var(--surface);
-}
-
-/* 「‹」/「›」。两种宽度下长得一样，差别只在存不存（见 VideoLibrary） */
-.library-collapse {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--muted);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.library-collapse:hover {
-  border-color: var(--accent-strong);
-  color: var(--accent-strong);
-}
-
-.library-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.library-head h2 {
-  flex: 1;
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.library-head .badge.danger[disabled] {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.library-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  /* 列表单独滚，头部那一行不跟着走 */
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  /*
-    ⚠️ `minmax(0, 1fr)` 必须写（交接包特意点名）：grid 列的默认最小尺寸是
-    auto = 内容宽度，长标题会把列撑开，于是 .library-title 的省略号
-    **永远不生效**——表现是标题溢出到旁边，而不是截断。
-  */
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  /*
-    ⚠️ 没有它的话，条目会被拉伸去填满整列高度：grid 行默认 stretch，
-    而这个列表是个撑满高度的 flex 子项。只有一个视频时表现最明显——
-    一整列都是那一条的高亮底色。
-  */
-  align-content: start;
-  gap: 6px;
-}
-
-.library-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-/* 正在播的那一个。边框和标题一起变色——只换边框的话，
-   那一圈 1px 太容易看漏 */
-.library-item[data-current='true'] {
-  border-color: var(--accent-strong);
-  background: var(--accent-soft);
-}
-
-.library-item[data-current='true'] .library-title {
-  color: var(--accent-strong);
-}
-
-.library-check {
-  margin: 2px 0 0;
-  flex: 0 0 auto;
-  cursor: pointer;
-}
-
-.library-info {
-  flex: 1;
-  /* 和 .play-main 同一个理由：不加就不会截断，而是把侧栏撑爆 */
-  min-width: 0;
-}
-
-.library-title {
-  /* 标题常常比 220px 的侧栏长。截断由 .truncate 负责，完整标题走悬停提示。
-     ⚠️ 这里还要 display:block + width:100%：按钮默认是 inline-block、
-     宽度跟着内容走，不占满那一列的话省略号根本没机会出现 */
-  display: block;
-  width: 100%;
-  font-size: 13px;
-}
-
-.library-title:hover {
-  color: var(--accent-strong);
-}
-
-.library-meta {
-  display: block;
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 11px;
-}
-
-/* ---- 完整标题的悬停提示 ---- */
-
-/*
-  portal 到 body + fixed：侧栏是 overflow 滚动容器，画在里面会被裁掉，
-  而这个提示存在的理由正是"比侧栏宽"。
-  v2-M3 抽成了共用的 .hover-tip（视频库标题 + 学习计时器都用它）。
-*/
-.hover-tip {
-  position: fixed;
-  z-index: 200;
-  /* 可以横跨到右侧视频区上方；太长的标题折行，不要跑出屏幕 */
-  max-width: 360px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: normal;
-  box-shadow: 0 6px 20px rgba(31, 42, 55, 0.12);
-  /* 提示框自己不吃鼠标事件，否则它一出现就盖住标题、立刻触发 mouseleave 闪烁 */
-  pointer-events: none;
-}
-
 /* ---- app 内确认框（不用原生 confirm：它会阻塞主进程，E2E 也点不到）---- */
 
 /*
@@ -2491,6 +1115,8 @@ h1 {
   align-items: center;
   justify-content: center;
   background: var(--overlay);
+  /* 遮罩连同里面的框一起淡入一次（只动最外层）。关闭照旧是立刻没了 */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
 }
 
 .modal {
@@ -2500,7 +1126,7 @@ h1 {
   overflow-y: auto;
   padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 3px;
   background: var(--surface);
   box-shadow: 0 12px 40px rgba(31, 42, 55, 0.18);
   font-size: 13px;
@@ -2525,7 +1151,7 @@ h1 {
   flex: 1;
   padding: 7px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 3px;
   background: var(--bg);
   color: var(--text);
   font: inherit;
@@ -2564,7 +1190,7 @@ h1 {
   margin: 8px 0 0;
   padding: 10px 12px;
   border: 1px solid var(--bad);
-  border-radius: 8px;
+  border-radius: 3px;
   background: var(--surface);
 }
 
@@ -2584,7 +1210,7 @@ h1 {
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--warn);
-  border-radius: 8px;
+  border-radius: 3px;
   background: var(--warn-soft);
   font-size: 12px;
   line-height: 1.6;
@@ -2657,139 +1283,6 @@ h1 {
   color: var(--bad);
 }
 
-/**
- * 全文里那个逐句回听的小麦克风（§6.1）。
- *
- * 行内一个小按钮：它必须**跟着那一句走**（句子会换行、会被遮盖），
- * 所以不用绝对定位。`vertical-align` 让它和基线对齐，不把行高顶开——
- * 一句一行的排版下，行高一变整篇文本都会跳。
- */
-.record-icon::before {
-  /* 字符在这里，不在 DOM 文本里——见 TranscriptPanel 里那段注释 */
-  content: '🎤';
-}
-
-.record-icon[data-playing='true']::before {
-  content: '🔊';
-}
-
-.record-icon {
-  margin-left: 6px;
-  padding: 0 2px;
-  border: none;
-  background: none;
-  font-size: 12px;
-  line-height: 1;
-  vertical-align: baseline;
-  cursor: pointer;
-  opacity: 0.55;
-}
-
-.record-icon:hover,
-.record-icon[data-playing='true'] {
-  opacity: 1;
-}
-
-.record-icon:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 1px;
-  border-radius: 4px;
-}
-
-.record-usage-value {
-  font-variant-numeric: tabular-nums;
-}
-
-/*
-  ---- 两条提示条（交接包 3）----
-
-  到点提醒和录音已满共用这一套排版：横跨全宽、**左对齐**、
-  内容之间 gap 12、底边一条线。两者只有底色和开头那个标记不同。
-
-  ⚠️ **都不是浮层**：浮在字幕上会挡住正在练的那一句。它们在布局流里
-  （App 的 .notices），把三列整体往下推。
-*/
-.notice {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--line);
-  color: var(--text);
-  font-size: 13px;
-}
-
-/* 开头那个标记：一眼看出这条是好消息还是要你做决定 */
-.notice-lead {
-  flex: none;
-  color: var(--bad);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.notice-lead.good {
-  color: var(--good-strong);
-}
-
-/* 把右边的按钮推到行尾 */
-.notice > :last-child {
-  margin-left: auto;
-}
-
-/*
-  录音空间到顶（§6.7）。它要求用户做一个决定（清理 / 不清理），
-  而到点提醒只是告知——所以两条同时出现时它排在上面（见 App.tsx）。
-*/
-.record-limit {
-  /* 浅底上 16% 的红太重，像在报错；交接包定的是 10% */
-  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
-}
-
-/* 「清理」：红色描边，不是实色——它是个要谨慎的动作，不该抢眼成主按钮 */
-.record-limit .badge.danger {
-  border-color: var(--bad);
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-}
-
-.record-limit .badge.danger:hover {
-  background: var(--bad-soft);
-}
-
-/* 「取消」和它并排，所以推到行尾的是这两个一起 */
-.record-limit > :nth-last-child(2) {
-  margin-left: auto;
-}
-
-.record-limit > :last-child {
-  margin-left: 0;
-}
-
-/*
-  跟读栏里那个"录音已暂停：空间已满"。它是**按钮**（点了能清理，§6.7 第 5 条），
-  但长得和旁边那些提示一样——它首先是一个状态标记，点得动是额外的。
-  所以这里只把按钮的默认外观抹掉，不做成一个显眼的操作按钮。
-*/
-.shadow-hint.record-paused {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--bad);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-
-.shadow-hint.record-paused:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-
 /* ---- 字幕遮盖（v2-M2 §4B。控件位置临时，M5 统一挪）---- */
 
 /*
@@ -2810,15 +1303,6 @@ h1 {
 .mask-label {
   color: var(--muted);
   font-size: 12px;
-}
-
-.mask-label[data-dim='true'] {
-  opacity: 0.4;
-}
-
-.mask-bar .badge.toggle[disabled] {
-  opacity: 0.4;
-  cursor: default;
 }
 
 /*
@@ -2855,304 +1339,7 @@ h1 {
   -webkit-user-select: none;
 }
 
-/* 当前句高亮时色块跟着亮一点，否则那一行看起来像是"没被选中" */
-.sentence[data-active='true'] .mask::before {
-  background: var(--mask-active);
-}
-
 /* ---- 学习计时器（v2-M3 §5.3，v2-M5 §7.1 第 3 条重做成三段）---- */
-
-/*
-  ⚠️ `position: relative` 不能去掉：今日目标浮层是 absolute 定位、
-  以**计时器**为参照。去掉这一行最近的定位祖先就变成 .topbar，
-  浮层会跑到顶栏的右下角去。
-*/
-.study-timer {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-/* ---- ① 读数按钮：进度环 + 时间 + 目标，整段可点 ---- */
-
-.study-readout {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  /* 左边那点空隙是给进度环的；没设目标时没有环，两边一样宽 */
-  padding: 3px 10px 3px 4px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  font: inherit;
-  /* 这一段看起来像文字，不给手形的话没人会去点它 */
-  cursor: pointer;
-}
-
-.study-readout[data-has-goal='false'] {
-  padding: 5px 10px;
-}
-
-/*
-  悬停时**底色和边框一起变**。这一段看起来像文字，只换边框的话
-  （1px 的颜色变化）在余光里几乎看不出来，而它是设目标的唯一入口。
-  study.spec 的「悬停时背景高亮」钉着底色这一半。
-*/
-.study-readout:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-sunken);
-}
-
-/* 浮层开着时把边框点亮，交代"这两个是一体的" */
-.study-readout[data-open='true'] {
-  border-color: var(--accent-strong);
-}
-
-/* 键盘走到这儿时也要看得出来，不然 Tab 过来像什么都没选中 */
-.study-readout:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 1px;
-}
-
-.study-ring {
-  position: relative;
-  flex: none;
-  width: 26px;
-  height: 26px;
-  line-height: 0;
-}
-
-.study-ring-track {
-  fill: none;
-  stroke: var(--line);
-}
-
-.study-ring-fill {
-  fill: none;
-  stroke: var(--accent-strong);
-  transition: stroke-dashoffset 0.3s ease;
-}
-
-/* 达成之后整个环变绿 */
-.study-ring[data-reached='true'] .study-ring-fill {
-  stroke: var(--good);
-}
-
-.study-ring-check {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--good-strong);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.study-elapsed {
-  /* 等宽数字：秒数每跳一下宽度都一样，整块不会左右抖 */
-  font-variant-numeric: tabular-nums;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-/* 暂停时数字变灰。光靠按钮文字不够——用户的眼睛在数字上 */
-.study-elapsed[data-dim='true'] {
-  color: var(--muted);
-}
-
-.study-goal {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-/* 达成了就把这半句变绿加粗，和环上的 ✓ 说同一件事 */
-.study-goal[data-reached='true'] {
-  color: var(--good-strong);
-  font-weight: 600;
-}
-
-/* 没设目标时那句「设目标」用强调色（Xixi 2026-10-13 要求） */
-.study-goal-cta {
-  color: var(--accent-strong);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-/* ---- ② 状态文字 ---- */
-
-.study-state {
-  display: flex;
-  align-items: center;
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-/* 计时中：绿点 + 绿字。"走没走"这件事归这一段说 */
-.study-state.on {
-  color: var(--good-strong);
-}
-
-.dot.good {
-  background: var(--good);
-}
-
-/* ---- ③ 开始 / 暂停 ---- */
-
-.study-btn {
-  flex: none;
-  padding: 5px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.study-btn:hover:not(.primary) {
-  border-color: var(--line-strong);
-}
-
-/*
-  **暂停时它是主按钮**：那时候整条顶栏里最该点的就是它。
-  计时中降为次要样式——正在走的时候没什么需要用户做的。
-*/
-.study-btn.primary {
-  padding: 5px 14px;
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--on-primary);
-  font-weight: 600;
-}
-
-.study-btn.primary:hover {
-  border-color: var(--primary-hover);
-  background: var(--primary-hover);
-}
-
-.study-btn:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 1px;
-}
-
-/* ---- 今日目标浮层（v2-M3 §5.3）。挂在计时器里，所以按它定位 ---- */
-
-/*
-  2×2 的档位 + 一整行「不设目标」：用 grid 而不是 flex 换行——
-  flex 换行时最后一个按钮的宽度取决于前面剩多少，
-  「不设目标」会时而占满、时而缩成半行。
-*/
-.study-goal-pop {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 20;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  width: 168px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  /* 它浮在字幕上面，得有个影子交代层次 */
-  box-shadow: 0 6px 20px rgba(31, 42, 55, 0.12);
-}
-
-.study-goal-head,
-.study-goal-pop [data-testid='study-goal-none'],
-.study-goal-error {
-  grid-column: 1 / -1;
-}
-
-.study-goal-head {
-  margin: 0 0 2px;
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.study-goal-pop .badge.toggle {
-  text-align: center;
-}
-
-.study-goal-error {
-  margin: 2px 0 0;
-  font-size: 11px;
-}
-
-/* ---- 打卡（v2.1-M6-2，TDD §9.1 / §9.2）。按钮在计时器右边，浮层挂在按钮里 ---- */
-
-.checkin {
-  position: relative;
-  flex: none;
-}
-
-/*
-  样子是旁边「设置」那个 .badge（.topbar .badge 给了 cursor / font），这里只补图标的排法。
-  nowrap：1100px 实测的"字只排一行"断言盯着它（破坏验证 D6）。
-*/
-.checkin-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-/* 14px 图标比 11px 字的行高高一点：收掉上下各 1px，按钮和「设置」一样高 */
-.checkin-btn svg {
-  display: block;
-  flex: none;
-  margin: -1px 0;
-}
-
-.checkin-btn:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 1px;
-}
-
-/*
-  浮层。外观照今日目标浮层（白底、1px 线、r10、浮层影子），右边和按钮对齐往左展开。
-
-  五档颜色**只在这里局部定义**（§9.0 决定 A、Xixi 2026-12-02 同意不动全局）：
-  取设计系统的蓝色阶，1~3 档配深色字，4 档实色底配白字（#2f6fb8 上白字约 5.2:1）；
-  0 档不填色、只画虚线框。颜色之外格子里照样写时长，另有 aria-label 和图例，不靠颜色单独表达。
-*/
-.checkin-pop {
-  --checkin-t1: #e6f0fb;
-  --checkin-t2: #cfe2f8;
-  --checkin-t3: #8ab8ec;
-  --checkin-t4: #2f6fb8;
-  --checkin-cell: 48px;
-
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 20;
-  width: calc(var(--checkin-cell) * 7 + 4px * 6 + 14px * 2);
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 6px 20px rgba(31, 42, 55, 0.12);
-  box-sizing: border-box;
-  color: var(--text);
-  font-size: 12px;
-  cursor: default;
-}
-
-.checkin-head {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 11px;
-}
 
 .checkin-note,
 .checkin-empty {
@@ -3162,18 +1349,10 @@ h1 {
   line-height: 1.7;
 }
 
-.checkin-week,
 .checkin-grid {
   display: grid;
   grid-template-columns: repeat(7, var(--checkin-cell));
   gap: 4px;
-}
-
-.checkin-week {
-  margin-bottom: 4px;
-  color: var(--muted);
-  font-size: 10px;
-  text-align: center;
 }
 
 .checkin-cell {
@@ -3183,24 +1362,11 @@ h1 {
   height: 40px;
   padding: 3px 4px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 3px;
   box-sizing: border-box;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
-}
-
-.checkin-date {
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.2;
-}
-
-.checkin-dur {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.2;
-  text-align: right;
 }
 
 /* 0 档：没有记录。虚线框、不填色、不写时长 */
@@ -3221,18 +1387,10 @@ h1 {
   color: var(--on-accent);
 }
 
-.checkin-cell[data-tier='3'] .checkin-date {
-  color: var(--on-accent);
-}
-
 /* 最深一档：实色底 + 浅色字（对比度截图人眼核） */
 .checkin-cell[data-tier='4'] {
   background: var(--checkin-t4);
   color: #ffffff;
-}
-
-.checkin-cell[data-tier='4'] .checkin-date {
-  color: rgba(255, 255, 255, 0.85);
 }
 
 /* 今天：一圈强调色描边，好找。0 档的今天也是实线（盖掉虚线） */
@@ -3305,36 +1463,6 @@ h1 {
   line-height: 1.6;
 }
 
-/*
-  「清零」要**低调**（§9.0 决定 G，Xixi 补）：放在面板最底下靠右、长得像一行小字，
-  无填充、无边框、灰色，不能和别的按钮一样醒目，免得误点。悬停才露出红色下划线。
-  e2e 断言它不是主按钮（没有 primary 类、背景色和「开始学习」主按钮不同、字号不大于面板正文）——破坏验证 C9a / C9b。
-*/
-.checkin-clear-row {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.checkin-clear {
-  padding: 2px 0;
-  border: none;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.checkin-clear:hover:not(:disabled) {
-  color: var(--bad);
-  text-decoration: underline;
-}
-
-.checkin-clear:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 1px;
-}
-
 /* 「还没有可清除的记录」：在禁用的按钮下面，同样靠右（决定 F） */
 .checkin-foot .checkin-clear-none {
   margin: 2px 0 0;
@@ -3379,15 +1507,6 @@ h1 {
   cursor: not-allowed;
 }
 
-/*
-  到点提醒（§5.1）。**只告知**：不停播放、不停计时，所以它长得比
-  录音已满那条柔和（浅蓝底 + 一个绿色的 ✓）。
-*/
-.study-reminder {
-  /* --accent 现在是 #8ab8ec（浅蓝填充），22% 才够看得出是一条提示 */
-  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
-}
-
 /* ------------------------------------------------------------------
    AI 讲解块（v2.1-M3-4，TDD §6.7）
 
@@ -3412,7 +1531,7 @@ h1 {
 .explain-origin {
   margin: 0 0 10px;
   padding: 7px 10px;
-  border-radius: 6px;
+  border-radius: 3px;
   border-left: 3px solid var(--accent);
   background: var(--accent-soft);
   color: var(--muted);
@@ -3452,29 +1571,10 @@ h1 {
   font-size: 12px;
 }
 
-/* 一直在呼吸的小点：静态的"正在生成"看不出到底还在不在动 */
-.explain-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--primary);
-  animation: explain-pulse 1.1s ease-in-out infinite;
-}
-
-@keyframes explain-pulse {
-  0%,
-  100% {
-    opacity: 0.25;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
 /* 「还在等供应商回应（已 Xs）」：橙一档，但不是报错 —— 它还没失败 */
 .explain-stall {
   padding: 2px 7px;
-  border-radius: 10px;
+  border-radius: 3px;
   background: var(--warn-soft);
   color: var(--warn);
 }
@@ -3502,4 +1602,470 @@ h1 {
 
 .linklike:hover {
   color: var(--primary-hover);
+}
+
+/*
+  ============================================================================
+  报纸式排版（v2.2）
+  ============================================================================
+
+  这一段**整体叠在上面所有规则之后**，只改长相，不改结构：选择器、testid、
+  DOM 一个没动，所以上面每条规则旁边写的那些"为什么"依然成立。
+  颜色已经在最上面的 :root 里换成黑白灰，圆角统一成了 3px；这里管的是
+  变量管不到的四件事——
+
+    ① 字体：标题和英文正文用衬线，界面小字仍是无衬线；
+    ② 去掉"卡片"：区块之间用细线和留白分开，不再用描边盒子和底色；
+    ③ 每种角色只有一种长相（见下面"组件"一节）——这是这次改版的起因：
+       原来静态标签和按钮共用 .badge，长得一模一样，只能靠试点来分；
+    ④ 状态不再画成胶囊。开关也是方角的，全应用没有胶囊形了。
+
+  为什么是"叠一层"而不是逐条改上面：上面三千多行里每条规则都带着一段来历，
+  和几十条用例一一对应。逐条改等于把那些来历和这次的视觉决定搅在一起；
+  叠一层的话，想看"这次到底改了什么"读这一段就够，想退回去删这一段也够。
+*/
+
+/* ---- ① 字体 ---- */
+
+h1,
+.settings-head h2,
+.review-prompt {
+  font-family: var(--serif);
+  font-weight: 300;
+  letter-spacing: 0;
+}
+
+h1 {
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+.settings-head h2 {
+  font-size: 26px;
+}
+
+/* 英文单词本身用常规字重：细体的拉丁字母在 26px 以下偏淡 */
+.review-prompt,
+.vocab-term {
+  font-family: var(--serif);
+  font-weight: 400;
+}
+
+.review-prompt {
+  font-size: 36px;
+}
+
+.vocab-term {
+  font-size: 18px;
+}
+
+.orig,
+.context {
+  font-family: var(--serif);
+}
+
+/* 小标题：加宽字距的小号无衬线，像报纸的栏目名。不用细体宋体——13px 的细体看不清 */
+.insight h3,
+.expressions h3,
+.mask-label {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text);
+}
+
+/* ---- 报头 ---- */
+
+/*
+  仍然是**一行三列**，没有改成"报头居中、导航另起一行"：
+  这条顶栏的列宽是按 1100px 最小窗口一个像素一个像素调出来的（见 .topbar 的注释
+  和 topbar.spec），而且整条是窗口拖动区。换成两行要重做那一整套约束，
+  不属于"只改长相"。
+*/
+.topbar {
+  border-bottom: 3px double var(--text);
+}
+
+.brand {
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+/* 页面标签：去掉分段控件的底和框，变成一排字；当前页加粗、底下一条线 */
+.tabs {
+  gap: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+.tab {
+  padding: 5px 14px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  letter-spacing: 0.08em;
+}
+
+.tab.on {
+  background: none;
+  box-shadow: none;
+  font-weight: 700;
+  border-bottom-color: var(--text);
+}
+
+.review-card {
+  padding: 28px 0 0;
+  border: none;
+  border-top: 2px solid var(--text);
+  border-radius: 0;
+  background: none;
+}
+
+.vocab-item {
+  margin-bottom: 0;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+
+.vocab-row {
+  padding: 14px 0;
+}
+
+.vocab-detail {
+  padding: 0 0 14px;
+}
+
+/* 输入框：只留一条底线，像填空 */
+.vocab-search {
+  padding-left: 2px;
+  padding-right: 2px;
+  border: none;
+  border-bottom: 1px solid var(--text);
+  border-radius: 0;
+  background: none;
+}
+
+/* ---- ③ 组件：每种角色只有一种长相 ---- */
+
+/*
+  ## 标签（静态信息）
+
+  `.badge` 原来同时用在 <span>（词条类型、条数、「抓取中…」）和 <button>
+  （设置、打卡、关闭、删除）上，两者的边框、圆角、底色、字号完全一样。
+  这里按**元素类型**把它们分开，组件侧一个 className 都不用改：
+    · span.badge   → 标签：没有边框和底色的灰色小字，不能点；
+    · button.badge → 次要按钮，见下。
+*/
+span.badge {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: default;
+}
+
+span.badge.register {
+  color: var(--text);
+  font-style: italic;
+}
+
+/*
+  ## 按钮
+
+  次要按钮：白底、看得清的描边、3px 圆角，悬停时底色变灰——
+  **能点的东西悬停时一定有变化**（原来 .badge 当按钮用时没有悬停样式）。
+  主要按钮：墨色实底白字，每一屏最多一个。
+*/
+button.badge,
+.mini-btn,
+.modal-actions button {
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+button.badge {
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+button.badge:hover:not(:disabled),
+.mini-btn:hover:not(:disabled),
+.modal-actions button:hover {
+  border-color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+button.badge:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 顶栏上开着浮层的那个按钮：墨色实底 */
+.topbar button.badge[data-open='true'] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--surface);
+}
+
+/* 危险操作：同一种按钮，换成红字红边 */
+button.badge.danger,
+.modal-actions button.danger,
+.grade-forgot:hover:not(:disabled) {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+button.badge.danger:hover:not(:disabled),
+.modal-actions button.danger:hover {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.grade-known:hover:not(:disabled) {
+  border-color: var(--good);
+  color: var(--good-strong);
+}
+
+/* 文字按钮：墨色加下划线。原来有 .link-btn / .linklike / .transcript-more / .text-button 四种写法 */
+.link-btn,
+.linklike {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.vocab-term:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 分段选择：描边容器，选中项墨色实底 */
+.seg {
+  padding: 2px;
+  border-color: var(--line-strong);
+  border-radius: 3px;
+  background: none;
+}
+
+.seg-btn {
+  border-radius: 2px;
+}
+
+.seg-btn.on {
+  background: var(--text);
+  color: var(--surface);
+  box-shadow: none;
+}
+
+::selection {
+  background: var(--select);
+  color: var(--on-select);
+}
+
+/* ---- ④ 状态不画成胶囊 ---- */
+
+/* 提示条和告警：方角 */
+.alert,
+.note,
+.ok-line,
+.ai-note,
+.vocab-cleanup,
+.confirm.inline {
+  border-radius: 0;
+}
+
+/* 单选、复选和滑块跟着用墨色，不用系统的蓝 */
+input[type='radio'],
+input[type='checkbox'],
+input[type='range'] {
+  accent-color: var(--text);
+}
+
+/*
+  ============================================================================
+  报纸式排版 · 结构（v2.2）
+  ============================================================================
+  上面那一段只改长相。这一段配合 App.tsx / PlayPage.tsx 里挪动的几处，改的是位置。
+*/
+
+/* ---- 报头：品牌字居中，页面导航另起一行 ---- */
+
+/*
+  两行：第一行 [空 | 品牌字 | 计时和设置]，第二行是导航，横跨全宽、居中。
+
+  左边那一格是空的，红黄绿三个原生按钮就落在那里（trafficLightPosition 19,18），
+  所以不再需要原来 84px 的左内边距——它会让品牌字偏离正中。
+
+  两侧仍然写 minmax(max-content, 1fr)，理由和原来一样（见上面 .topbar 的注释）：
+  空间不够时让中间那格让位，右槽永远不被压。
+*/
+.topbar {
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  grid-template-rows: auto auto;
+  row-gap: 8px;
+  height: auto;
+  padding: 12px 24px 0;
+}
+
+.topbar-left {
+  grid-column: 2;
+  grid-row: 1;
+  justify-content: center;
+}
+
+.topbar-right {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.brand {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.tabs {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-content: center;
+  gap: 20px;
+  padding: 4px 0;
+  border-top: 1px solid var(--text);
+}
+
+.tab {
+  border-bottom: none;
+}
+
+.tab.on {
+  border-bottom: none;
+}
+
+/*
+  ───────────────────────── 动效（微互动规范） ─────────────────────────
+
+  全应用只有这一套：三个时长、两条缓动、三个关键帧。样式里的 transition / animation
+  只许用这几个变量，不许再写散的毫秒数和曲线——不然几个月后会长出 90、150、300。
+
+    --mo-meter  80ms   跟着真实数据走的：录音音量条、介绍页试音条
+    --mo-fast   120ms  跟读循环里和高频的：状态行换字、旧句褪色、浮层、遮罩、说明条、开关
+    --mo-slow   200ms  偶尔一次的：启动画面和介绍盖板揭开、介绍换屏、字幕就绪、录完的对勾、引导小三角
+
+  规矩（细节见各组件样式里的注释）：
+    · 用户亲手点出来的结果一律没有过渡：悬停、按下、分段选择、切页、查词的蓝色和卡片、
+      录音的红色、「继续」翻黑、所有关闭。
+    · 只做进场不做退场（启动画面和介绍盖板除外），只动不透明度和颜色。
+      位置移动只有开关方块和引导小三角；视频那一列永远不参与。
+    · 关键帧只写 from、使用时不带 fill-mode：播完不留层叠上下文，也不压住后来的样式。
+      逻辑从不等 animationend / transitionend，也不带延迟。
+*/
+:root {
+  --mo-meter: 80ms;
+  --mo-fast: 120ms;
+  --mo-slow: 200ms;
+  /* 出现、换字、颜色：第一帧就有明显变化，收尾稳，不回弹 */
+  --mo-out: cubic-bezier(0.2, 0, 0, 1);
+  /* 只给两处位置移动：开关方块、引导小三角 */
+  --mo-inout: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /*
+    上手流程专用（首次介绍那几屏 + 跟着示例走的那一遍，设计稿 OnbMotion）。
+    它一辈子只看一两次，比平时多三样：轻微上浮、依次出现（带延迟）、外圈扩散。
+    跟读、查词、复习不许用这几个变量。
+  */
+  --mo-obin: 320ms; /* 一个元素进场 */
+  --mo-obgap: 70ms; /* 依次出现的间隔 */
+  --mo-obcalm: 560ms; /* 第一屏放慢：一个元素进场 */
+  --mo-obcalmgap: 150ms; /* 第一屏放慢：间隔 */
+  --mo-obdraw: 1000ms; /* 第一屏的线稿从左到右显出来 */
+  --mo-obslide: 240ms; /* 换屏 */
+  --mo-obpulse: 900ms; /* 外圈扩散一下 */
+}
+
+/* 「减少动态效果」：时长全部归零，所有动效直接到终态。不用通配选择器加 !important */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --mo-meter: 0ms;
+    --mo-fast: 0ms;
+    --mo-slow: 0ms;
+    --mo-obin: 0ms;
+    --mo-obgap: 0ms;
+    --mo-obcalm: 0ms;
+    --mo-obcalmgap: 0ms;
+    --mo-obdraw: 0ms;
+    --mo-obslide: 0ms;
+    --mo-obpulse: 0ms;
+  }
+}
+
+/* 淡入：不透明度从 0 到元素自己的值 */
+@keyframes mo-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 换字：从 0.35 起，字第一帧就读得出来 */
+@keyframes mo-swap {
+  from {
+    opacity: 0.35;
+  }
+}
+
+/* 上手流程：浮上来 8px */
+@keyframes mo-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* 上手流程：换屏时从右边滑进 16px */
+@keyframes mo-slide {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+/* 上手流程：线稿从左到右淡着显出来（遮罩的柔边扫过去，同时整体淡入） */
+@keyframes mo-draw {
+  from {
+    opacity: 0;
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+}
+
+/* 从左到右露出（录完的那个对勾） */
+@keyframes mo-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+/*
+  读屏用的播报区（全应用一个，见 components/LiveAnnouncer）。看不见，但不是 display:none——
+  那样读屏也读不到。录音存上、收藏、复习做完这三处的对勾 / 变绿 / 换字靠它补成一句话。
+*/
+.sr-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

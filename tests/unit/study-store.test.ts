@@ -40,6 +40,8 @@ interface Harness {
   goalMs: number
   /** 提示音响了几次 */
   beeps: number
+  /** 库里「达成目标时响一声」的开关（默认关） */
+  beepOn: boolean
 }
 
 function harness(): Harness {
@@ -59,6 +61,7 @@ function harness(): Harness {
     calls: [],
     goalMs: 0,
     beeps: 0,
+    beepOn: false,
     advance(ms) {
       mono += ms
       wall += ms
@@ -87,6 +90,13 @@ function harness(): Harness {
         if (h.goalFailWith) return h.goalFailWith
         h.goalMs = goalMs
         return { ok: true, today: snapshot() }
+      },
+      async getStudyBeep() {
+        return h.beepOn
+      },
+      async setStudyBeep(on) {
+        h.beepOn = on
+        return on
       },
       beep() {
         h.beeps += 1
@@ -406,63 +416,17 @@ describe('今天累计 = 库里已确认 + 本地还没写出去的', () => {
 
     expect(store.getState().goalMs).toBe(30 * 60_000)
   })
-
-  /**
-   * §5.4：**启动时今天已达标就视为已提醒**，不补发。
-   *
-   * 这条同时钉住 absorb 里"先落 goalMs 再 dispatch synced"的顺序——
-   * 反过来的话，`synced` 那一步拿着还是 0 的旧目标去判，
-   * 判不出"已经达标了"，于是下一跳会补弹一条提醒。
-   * 用户每次开应用都被告知一遍"今天目标完成了"。
-   */
-  it('启动时今天已达标：不提醒，之后继续学也不提醒', async () => {
-    const h = harness()
-    h.goalMs = 30 * 60_000
-    h.stored[DAY] = 31 * 60_000
-
-    const store = createStudyStore(h.deps)
-    await store.getState().load()
-    expect(store.getState().reminding).toBe(false)
-
-    await store.getState().start()
-    h.advance(2_000)
-    await store.getState().tick()
-    expect(store.getState().reminding).toBe(false)
-  })
-
-  /** 反过来：启动时还没达标，学到达标那一刻照常提醒一次 */
-  it('学到达标那一刻提醒一次，关掉之后不再弹', async () => {
-    const h = harness()
-    h.goalMs = 60_000
-    h.stored[DAY] = 59_000
-
-    const store = createStudyStore(h.deps)
-    await store.getState().load()
-    await store.getState().start()
-
-    h.advance(500)
-    await store.getState().tick()
-    expect(store.getState().reminding).toBe(false)
-
-    h.advance(500)
-    await store.getState().tick()
-    expect(store.getState().reminding).toBe(true)
-
-    store.getState().dismissReminder()
-    h.advance(60_000)
-    await store.getState().tick()
-    expect(store.getState().reminding).toBe(false)
-  })
 })
 
 /**
- * §5.1：计不计时**只看用户点了什么**。
+ * 表开了之后**什么时候停只看用户**。
  *
  * 这条用例钉的是 store 的 API 面——它**没有**任何"页面变了 / 播放停了 /
- * 窗口失焦了"的入口。哪天有人想加回自动开停，先回去读 §5.1。
+ * 窗口失焦了"的入口。v2.2 的"开始跟读时自动计时"是顶栏组件在视频开始播时
+ * 替用户调一次 `start()`，走的还是这里的同一个入口；自动**停**是没有的。
  * E2E 里另有一条正面钉住"切页、视频暂停时数字仍在走"。
  */
-describe('不按状态自动开停', () => {
+describe('不按状态自动停', () => {
   it('store 的动作就只有这几个，没有页面 / 播放 / 焦点的入口', () => {
     const state = createStudyStore(harness().deps).getState()
     const actions = Object.entries(state)
@@ -472,11 +436,11 @@ describe('不按状态自动开停', () => {
 
     // suspend / resume / quit 是 §5.2 的兜底（防记错时间），**不是自动开停**
     expect(actions).toEqual([
-      'dismissReminder',
       'load',
       'pause',
       'quit',
       'resume',
+      'setBeep',
       'setGoal',
       'start',
       'suspend',
@@ -487,7 +451,7 @@ describe('不按状态自动开停', () => {
 })
 
 // ---------------------------------------------------------------------------
-// 今日目标与到点提醒（§5.1 / §5.4）
+// 今日目标与达成那一声（§5.1 / §5.4；v2.2 起没有横幅，声音默认关）
 // ---------------------------------------------------------------------------
 
 describe('设今日目标', () => {
@@ -557,14 +521,15 @@ describe('设今日目标', () => {
   })
 
   /**
-   * ⚠️ **把目标调低到已经达到的数，不该当场弹一条提醒。**
+   * ⚠️ **把目标调低到已经达到的数，不该当场响一声。**
    *
-   * 用户刚刚改的是设置，不是刚刚学完——那一下弹出"目标完成了"
+   * 用户刚刚改的是设置，不是刚刚学完——那一下响起来
    * 会让人以为自己按错了什么。靠 absorb 里 `synced` 重算
    * "今天已提醒过"来挡住（§5.4 同一条规则）。
    */
-  it('把目标调低到已达到的数：不提醒', async () => {
+  it('把目标调低到已达到的数：不响', async () => {
     const h = harness()
+    h.beepOn = true
     h.stored[DAY] = 30 * 60_000
     h.goalMs = 60 * 60_000
 
@@ -572,12 +537,12 @@ describe('设今日目标', () => {
     await store.getState().load()
     await store.getState().setGoal(20 * 60_000)
 
-    expect(store.getState().reminding).toBe(false)
     expect(h.beeps).toBe(0)
   })
 
-  it('把目标调高到还没达到的数：学到那个数时照常提醒', async () => {
+  it('把目标调高到还没达到的数：学到那个数时照常响', async () => {
     const h = harness()
+    h.beepOn = true
     const store = createStudyStore(h.deps)
 
     await store.getState().load()
@@ -586,93 +551,115 @@ describe('设今日目标', () => {
 
     h.advance(2_000)
     await store.getState().tick()
-    expect(store.getState().reminding).toBe(false)
+    expect(h.beeps).toBe(0)
 
     h.advance(1_000)
     await store.getState().tick()
-    expect(store.getState().reminding).toBe(true)
+    expect(h.beeps).toBe(1)
   })
 })
 
-describe('到点提醒', () => {
-  it('提醒的同时响一声，而且只响一次', async () => {
-    const h = harness()
+/**
+ * 达成目标的反馈（v2.2）：进度环变绿（界面从 todayMs / goalMs 推出来，store 里没有
+ * 单独的"正在提醒"状态），**声音默认关**，设置页打开了才响。
+ */
+describe('达成目标时响一声', () => {
+  /** 开着开关、学到达成 */
+  const reach = async (h: Harness) => {
     const store = createStudyStore(h.deps)
-
+    await store.getState().load()
     await store.getState().setGoal(2_000)
     await store.getState().start()
-
     h.advance(2_000)
     await store.getState().tick()
-    expect(store.getState().reminding).toBe(true)
+    return store
+  }
+
+  it('默认关：达成了也不响', async () => {
+    const h = harness()
+    const store = await reach(h)
+
+    expect(store.getState().beepOn).toBe(false)
+    expect(store.getState().todayMs).toBeGreaterThanOrEqual(store.getState().goalMs)
+    expect(h.beeps).toBe(0)
+  })
+
+  it('开关开着：达成那一刻响一声，而且只响一次', async () => {
+    const h = harness()
+    h.beepOn = true
+    const store = await reach(h)
     expect(h.beeps).toBe(1)
 
     // 继续学也不再响
-    h.advance(60_000)
-    await store.getState().tick()
+    for (let i = 0; i < 5; i++) {
+      h.advance(60_000)
+      await store.getState().tick()
+    }
     expect(h.beeps).toBe(1)
   })
 
-  /** §5.1：只提醒。**不停计时**——这一层连停播放的入口都没有 */
-  it('提醒不会把计时停掉', async () => {
+  /** §5.1：只是响一声。**不停计时**——这一层连停播放的入口都没有 */
+  it('响过之后计时照常走', async () => {
     const h = harness()
-    const store = createStudyStore(h.deps)
+    h.beepOn = true
+    const store = await reach(h)
 
-    await store.getState().setGoal(2_000)
-    await store.getState().start()
-    h.advance(2_000)
-    await store.getState().tick()
-
-    expect(store.getState().reminding).toBe(true)
     expect(store.getState().timer.running).toBe(true)
-
-    // 而且表还在往前走
     h.advance(1_000)
     await store.getState().tick()
     expect(store.getState().todayMs).toBe(3_000)
   })
 
-  it('关掉提醒条之后不会自己再冒出来', async () => {
+  it('开关从库里读回来；setBeep 落库并回显主进程存下的值', async () => {
     const h = harness()
+    h.beepOn = true
     const store = createStudyStore(h.deps)
+    await store.getState().load()
+    expect(store.getState().beepOn).toBe(true)
 
-    await store.getState().setGoal(2_000)
-    await store.getState().start()
-    h.advance(2_000)
-    await store.getState().tick()
-    store.getState().dismissReminder()
-
-    for (let i = 0; i < 5; i++) {
-      h.advance(1_000)
-      await store.getState().tick()
-    }
-    expect(store.getState().reminding).toBe(false)
-    expect(h.beeps).toBe(1)
+    await store.getState().setBeep(false)
+    expect(h.beepOn).toBe(false)
+    expect(store.getState().beepOn).toBe(false)
   })
 
-  it('没设目标时永远不提醒、不响', async () => {
+  /** 库没起来时主进程回的是"关"：开关弹回去，不显示成存上了 */
+  it('没存上时开关不会显示成开着', async () => {
     const h = harness()
+    const store = createStudyStore({ ...h.deps, setStudyBeep: async () => false })
+    await store.getState().load()
+
+    await store.getState().setBeep(true)
+    expect(store.getState().beepOn).toBe(false)
+  })
+
+  it('没设目标时永远不响', async () => {
+    const h = harness()
+    h.beepOn = true
     const store = createStudyStore(h.deps)
+    await store.getState().load()
 
     await store.getState().start()
     for (let i = 0; i < 10; i++) {
       h.advance(60_000)
       await store.getState().tick()
     }
-    expect(store.getState().reminding).toBe(false)
     expect(h.beeps).toBe(0)
   })
 
-  /** 启动时已达标：既不弹也不响（§5.4） */
-  it('启动时今天已达标：不弹也不响', async () => {
+  /** 启动时已达标视为已经响过（§5.4）：每次开应用都响一遍会很烦 */
+  it('启动时今天已达标：不响，之后继续学也不响', async () => {
     const h = harness()
+    h.beepOn = true
     h.goalMs = 30 * 60_000
     h.stored[DAY] = 31 * 60_000
 
     const store = createStudyStore(h.deps)
     await store.getState().load()
+    expect(h.beeps).toBe(0)
 
-    expect(store.getState().reminding).toBe(false)
+    await store.getState().start()
+    h.advance(2_000)
+    await store.getState().tick()
     expect(h.beeps).toBe(0)
   })
 })

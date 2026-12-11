@@ -89,21 +89,6 @@ interface Options {
   fakeDict: boolean | 'none' | null
   punctuate: boolean
   /**
-   * 给 Chromium 一个**合成麦克风**。VAD 那组用。
-   *
-   * 没有它这组就是碰运气：开发机上只要没插麦克风（比如接着外接显示器的
-   * Mac mini），`getUserMedia` 直接 `NotFoundError`，红的是"这台机器没麦克风"
-   * 而不是"打包后 VAD 挂了"——**两者在报错里长得一模一样**。
-   *
-   * ⚠️ 只给**设备**不给**内容**：`--use-file-for-fake-audio-capture` 在 Electron 下
-   * 不生效（M4 实测：帧照常流动，内容恒为静音）。所以这一层验得到
-   * "模型和 wasm 后端在打包产物里起不起得来"，验不到"认不认得出人声"——
-   * 后者只能真人对着麦克风试（见 VERIFY 的手测步骤）。
-   *
-   * 默认 false：其余用例保持和真实启动一字不差。
-   */
-  fakeMic: boolean
-  /**
    * yt-dlp 的下载源换成一个**本地 http server**（v2.1-M1 §4.5 用例 ④⑤）。
    *
    * 和 `SHADOW_FAKE_LLM` / `SHADOW_FAKE_DICT` 是同一类旋钮：它一设上，
@@ -145,7 +130,6 @@ export async function launchPackaged(
     fakeLlm = 'ok',
     fakeDict = true,
     punctuate = true,
-    fakeMic = false,
     ytdlpBaseUrl = null,
     dictPath = null,
   } = opts
@@ -158,6 +142,11 @@ export async function launchPackaged(
     SHADOW_USER_DATA: userDataDir,
     SHADOW_FAKE_PLAYER: fakePlayer ? '1' : '0',
     SHADOW_PUNCTUATE: punctuate ? '1' : '0',
+    // 首次启动引导当作已经走完（和 tests/e2e/fixtures.ts 同一条缝）：这里验的是引导之后的应用
+    SHADOW_ONBOARDED: '1',
+    // 同理：不等启动加载画面，字幕上方也不多出一条只出现一次的提示
+    SHADOW_SPLASH: '0',
+    SHADOW_TIPS: '0',
   }
 
   // ⚠️ 这一条是这个文件存在的一半理由，理由见文件头第 2 点。
@@ -191,9 +180,8 @@ export async function launchPackaged(
 
   return _electron.launch({
     executablePath: executable,
-    // 不加 --use-fake-ui-for-media-stream：授权与否交给主进程那个
+    // 不带任何启动参数（见文件头第 1 条）：麦克风授权交给主进程那个
     // setPermissionRequestHandler 决定，和线上同一条路
-    args: fakeMic ? ['--use-fake-device-for-media-stream'] : [],
     // 装到 /Applications 之后就是这个样子：cwd 跟项目目录没有半点关系
     cwd: '/',
     env,
@@ -208,7 +196,6 @@ export const test = base.extend<
   fakeLlm: ['ok', { option: true }],
   fakeDict: [true, { option: true }],
   punctuate: [true, { option: true }],
-  fakeMic: [false, { option: true }],
   ytdlpBaseUrl: [null, { option: true }],
 
   userDataDir: async ({}, use) => {
@@ -224,7 +211,6 @@ export const test = base.extend<
       fakeLlm,
       fakeDict,
       punctuate,
-      fakeMic,
       ytdlpBaseUrl,
       userDataDir,
     },
@@ -236,7 +222,6 @@ export const test = base.extend<
       fakeLlm,
       fakeDict,
       punctuate,
-      fakeMic,
       ytdlpBaseUrl,
     })
     await use(app)
@@ -283,7 +268,7 @@ export async function waitReady(page: Page): Promise<void> {
 export async function openTranscriptInfo(page: Page): Promise<void> {
   const pop = page.getByTestId('transcript-info')
   if (await pop.isVisible()) return
-  await page.getByTestId('transcript-more').click()
+  await page.getByTestId('mask-options').click()
   await pop.waitFor()
 }
 
@@ -378,18 +363,18 @@ export async function loadVideo(page: Page, url: string, timeout = 30_000): Prom
   await page.locator('[data-testid="player-status"][data-status="ready"]').waitFor({ timeout })
 }
 
-/** 双击第 index 句的开头选中第一个词，返回实际被选中的词 */
+/** 单击第 index 句的第一个词（v2.2：单击就查），等查词卡片出来，返回实际被查的词 */
 export async function selectFirstWord(page: Page, index = 0): Promise<string> {
-  const loc = page.getByTestId('sentence').nth(index)
+  const loc = page.getByTestId('sentence-text').nth(index)
   await loc.scrollIntoViewIfNeeded()
   const position = await loc.evaluate((el) => {
     const box = el.getBoundingClientRect()
     const first = el.getClientRects()[0]
     return { x: first.left - box.left + 4, y: first.top - box.top + first.height / 2 }
   })
-  await loc.dblclick({ position })
+  await loc.click({ position })
 
-  const trigger = page.getByTestId('lookup-trigger')
-  await trigger.waitFor()
-  return (await trigger.getAttribute('data-term')) ?? ''
+  const card = page.getByTestId('lookup-card')
+  await card.waitFor()
+  return ((await card.getByTestId('lookup-term').textContent()) ?? '').trim()
 }

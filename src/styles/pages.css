@@ -1,0 +1,455 @@
+/*
+  ============================================================================
+  生词本 / 复习（v2.2，照设计稿 Vocab / Review）
+  ============================================================================
+
+  这个文件在 index.css **之后**加载，只管这两页。所有选择器都挂在
+  .vocab-page / .review-page 底下：卡片正文（CardBody）是和查词卡片共用的，
+  不圈住的话这里的规则会漏到播放页去。
+
+  index.css 里原来那几段（.vocab-* / .review-* / .reveal / .grade）没有删
+  （三个任务并行，谁都不改那个文件），这里用同名或更具体的选择器盖过去。
+*/
+
+.vocab-page,
+.review-page {
+  /* 比正文浅一档的墨色，用在摘要这类"要读、但不是主角"的字上。取值和主按钮悬停是同一个 */
+  --text-soft: var(--primary-hover);
+
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 36px 24px 48px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.vocab-page {
+  max-width: 920px;
+}
+
+/* 复习一次只看一张卡，栏宽收窄到读一句话不用转头 */
+.review-page {
+  max-width: 680px;
+}
+
+/* ---- 标题行 ---- */
+
+.vocab-page .page-head,
+.review-page .page-head {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 0;
+}
+
+.review-page .page-head {
+  align-items: baseline;
+}
+
+.vocab-page .page-head h1,
+.review-page .page-head h1 {
+  font-size: 36px;
+  line-height: 1.2;
+}
+
+.vocab-page .page-head h1 {
+  flex: 1 1 200px;
+}
+
+.review-page .page-head h1 {
+  flex: 1 1 160px;
+}
+
+.page-summary {
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 按钮：这两页用到的三种 ---- */
+
+/*
+  主要按钮（墨色实底，一屏最多一个）和次要按钮（白底墨线）。
+  尺寸照设计稿：主要 40px 高，次要 32px 高；复习卡上的两排放大到 48px。
+*/
+.vocab-page .btn-primary,
+.review-page .btn-primary,
+.vocab-page .btn-secondary,
+.review-page .btn-secondary {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.vocab-page .btn-primary,
+.review-page .btn-primary {
+  height: 40px;
+  padding: 0 22px;
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.vocab-page .btn-primary:hover,
+.review-page .btn-primary:hover {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+
+.vocab-page .btn-secondary,
+.review-page .btn-secondary {
+  height: 32px;
+  padding: 0 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.vocab-page .btn-secondary:hover:not(:disabled),
+.review-page .btn-secondary:hover:not(:disabled) {
+  background: var(--surface-sunken);
+}
+
+.vocab-page .btn-secondary:disabled,
+.review-page .btn-secondary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 按键回声（空格看答案、1 / 2 / 3 评分）：和鼠标按下同一个灰，120ms 后切回。见 hooks/keyEcho */
+.review-page button[data-echo] {
+  background: var(--surface-sunken);
+}
+
+.review-page .btn-primary[data-echo] {
+  background: var(--primary-hover);
+}
+
+/* 危险按钮：同一种次要按钮，只把字换成红的（边框不变，设计稿如此） */
+.vocab-page .btn-secondary.danger {
+  color: var(--bad);
+}
+
+.vocab-page .btn-secondary.danger:hover {
+  background: var(--bad-soft);
+}
+
+/*
+  键盘走到哪儿要看得见。删除确认里的两个按钮用 :focus 而不是 :focus-visible：
+  「取消」是脚本移过去的焦点，鼠标点开时 :focus-visible 不匹配
+  （理由见 index.css 的 .modal-actions button:focus）。
+*/
+.vocab-page button:focus-visible,
+.review-page button:focus-visible,
+.vocab-page [data-testid='vocab-remove-cancel']:focus,
+.vocab-page [data-testid='vocab-remove-confirm']:focus {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* 标题行右边那个按钮在没有到期词时是禁用的次要按钮，高度仍和主要按钮一样，免得标题行跳 */
+.vocab-page .page-head .btn-secondary {
+  height: 40px;
+  padding: 0 22px;
+}
+
+/* ---- 生词本 ---- */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 搜索框：整圈墨线的方框。首屏的链接输入才是"一条底线"，这里是设计稿里的普通输入框 */
+.vocab-page .vocab-search {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.vocab-page .vocab-search:focus {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+/* 行与行之间另有 8px（设计稿列表容器的 gap）：上一行内容底到下一条线是 16 + 8 */
+.vocab-page .vocab-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 行与行之间只有一条细线，没有盒子 */
+.vocab-page .vocab-item {
+  border: none;
+  border-top: 1px solid var(--line);
+}
+
+.vocab-page .vocab-row {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 16px 0;
+}
+
+.vocab-main {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 2px;
+  /* flex 子项不归零就截断不了（见 .truncate 的注释），下面两层同理 */
+  min-width: 0;
+}
+
+.vocab-headline {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* 词条只占自己的宽度，类型标签紧跟在后面；放不下时词条让位（省略），标签不动 */
+.vocab-page .vocab-term {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.vocab-page .vocab-headline span.badge {
+  flex: none;
+  font-size: 13px;
+}
+
+.vocab-gloss {
+  color: var(--text-soft);
+}
+
+/* 还没到期：一条静态信息，灰字 */
+.vocab-due {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 今天到期：状态，圆点 + 加粗。颜色之外文字本身也说清楚了 */
+.vocab-due[data-due='true'] {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.vocab-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.vocab-page .vocab-detail {
+  padding: 4px 0 20px;
+  border-top: none;
+}
+
+/* ---- 复习 ---- */
+
+.review-page .review-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 32px 0 0;
+}
+
+.review-page .review-prompt {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1.2;
+  /* 整句当词条时很长，允许折行，但别让一个超长的词把页面撑出横向滚动 */
+  overflow-wrap: anywhere;
+  /*
+    评完分换到下一张：新题面换字一下（组件按词条 id 加序号换 key）。键盘评分时页面骨架完全一样，
+    这一下是唯一说明"那个键收到了，这是新的一张"的信号。上一张的答案和评分键是立刻没的
+  */
+  animation: mo-swap var(--mo-fast) var(--mo-out);
+}
+
+/* 整句卡片的题面就是那句话本身，44px 排不下一句，退到原句的字号 */
+.review-page .review-card:not(:has(.review-context)) .review-prompt {
+  font-size: 26px;
+  line-height: 1.4;
+}
+
+.review-context {
+  margin: 0;
+  color: var(--text-soft);
+  font-family: var(--serif);
+  font-size: 19px;
+}
+
+.review-page .review-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* 复习卡上的按钮比别处高一档：这一页只有这一个动作 */
+.review-page .review-reveal {
+  height: 48px;
+  font-size: 15px;
+}
+
+/* 答案翻开：「看答案」立刻没了，答案整块淡入。不翻转、不展开高度，1 / 2 / 3 第一帧就能按 */
+.review-back {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  animation: mo-appear var(--mo-fast) var(--mo-out);
+}
+
+/* 评完最后一张：「今天的复习都做完了」用和换卡同一个换字出现一次，别的庆祝都没有 */
+.review-done-line[data-just-finished] {
+  animation: mo-swap var(--mo-fast) var(--mo-out);
+}
+
+.review-ask {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* 三档等宽 */
+.review-page .review-grades {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.review-page .review-grades .btn-secondary {
+  height: 48px;
+  padding: 0 14px;
+}
+
+/* 键帽：写在按钮上的快捷键。跟着按钮的字色走，所以实底和白底按钮上都看得清 */
+.keycap {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  /* 字重和字距跟着所在的按钮走，和设计稿一致 */
+  line-height: 16px;
+  text-align: center;
+  opacity: 0.75;
+}
+
+/*
+  答案区里的卡片正文（Review.dc.html 翻开后那一行）：
+  · 释义在前，18px；音标跟在同一行后面，14px 灰字；
+  · 朗读按钮和「来源：…」不出现——设计稿的答案只有释义和音标；
+  · 「原句：…」不再印一遍——它已经作为提示写在词条下面了；
+  · 卡片正文自己不留下边距：到「记得怎么样？」的距离由 .review-back 的 gap 管。
+  卡片正文是和查词卡片共用的组件（CardBody），所以在这里用排序把音标挪到释义后面。
+*/
+.review-page [data-testid='review-answer'] .lookup-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.review-page [data-testid='review-answer'] .lookup-body > * {
+  order: 3;
+  flex: 0 0 100%;
+}
+
+.review-page [data-testid='review-answer'] .lookup-body > :last-child {
+  margin-bottom: 0;
+}
+
+.review-page [data-testid='review-answer'] .dict {
+  order: 1;
+  flex: 0 1 auto;
+  margin: 0;
+}
+
+.review-page [data-testid='review-answer'] .dict-zh {
+  font-size: 18px;
+  line-height: 1.6;
+}
+
+.review-page [data-testid='review-answer'] .pron {
+  order: 2;
+  flex: 0 1 auto;
+  margin: 0;
+}
+
+.review-page [data-testid='review-answer'] .pron .ipa {
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.review-page [data-testid='review-answer'] .pron [data-testid='speak'],
+.review-page [data-testid='review-answer'] .pron [data-testid='lookup-pron-source'] {
+  display: none;
+}
+
+.review-page .review-card:has(.review-context) [data-testid='lookup-context'] {
+  display: none;
+}
+
+.review-page .review-jump {
+  align-self: flex-start;
+  padding: 0;
+  font-size: 13px;
+}
+
+.review-page .review-jump:hover {
+  color: var(--muted);
+}
+
+/* 报头那一行放不下的两个数，退到最下面当一行小字 */
+.review-summary {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

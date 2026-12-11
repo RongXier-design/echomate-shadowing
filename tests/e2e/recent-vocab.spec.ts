@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { PUNCTUATED_CAPTIONS_FIXTURE, expect, selectText, test } from './fixtures'
+import { PUNCTUATED_CAPTIONS_FIXTURE, expect, selectText, test, fillUrl } from './fixtures'
 
 /**
  * 最近收藏的词真的进了解词请求（v2.1-M4-6，TDD §7.3）。
@@ -18,14 +18,13 @@ const ECHO = '（替身收到了【我最近收藏的词】：'
 test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE })
 
 async function loadTranscript(page: Page) {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 }
 
 async function openCard(page: Page, needle: string) {
   await selectText(page, needle)
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 }
 

@@ -1,23 +1,22 @@
-import type { Page } from '@playwright/test'
-import { test, expect, shoot } from './fixtures'
+import type { ElectronApplication, Page } from '@playwright/test'
+import { test, expect, installFakeMic, loadVideo, playToEndOf, shoot } from './fixtures'
 
 /**
- * 播放页的三列布局、提示条区域、视频库收起（v2-M5 §7.1 第 1 / 4 条、§7.3）。
+ * 播放视图的两栏布局、提示条区域、最小窗口（v2.3，设计稿 Shadow / Loading）。
+ *
+ * 原来是三列（视频库 220 / 中列 / 字幕列 460 固定）。v2.2 去掉了左侧常驻的视频库
+ * （它搬到了首屏的「最近练过」，见 library.spec.ts），剩两栏：
+ * 左边约三分之二是视频和它下面的控制，右边一栏字幕，上限 520px。
  *
  * 这一组盯的是**几何**，所以断言写的是真实像素，不是"有没有这个 class"：
  * class 对了而布局塌了（高度为 0、列宽被挤掉、提示条浮在字幕上面）是
- * 这一步最可能出的错，而 class 断言一条都抓不到。
+ * 最可能出的错，而 class 断言一条都抓不到。
  */
 
 const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 
-/** 把窗口设成某个宽度，并等渲染侧真的按新宽度布局完 */
-async function resize(
-  page: Page,
-  app: import('@playwright/test').ElectronApplication,
-  width: number,
-  height = 880,
-) {
+/** 把窗口设成某个尺寸，并等渲染侧真的按新宽度布局完 */
+async function resize(page: Page, app: ElectronApplication, width: number, height = 880) {
   await app.evaluate(({ BrowserWindow }, [w, h]) => {
     BrowserWindow.getAllWindows()[0].setSize(w, h)
   }, [width, height])
@@ -31,46 +30,55 @@ const box = async (page: Page, testId: string) => {
 }
 
 async function openVideo(page: Page) {
-  await page.getByTestId('url-input').fill(URL)
-  await page.getByTestId('load-button').click()
+  await loadVideo(page, URL)
   await expect(page.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 }
 
-test.describe('三列', () => {
-  test('视频库 220 / 中列占剩下的 / 字幕列 460，三列等高、不留缝', async ({ window, app }) => {
-    await resize(window, app, 1440)
+test.describe('两栏', () => {
+  test('左边是视频和控制，右边一栏字幕；字幕栏不超过 520，左栏拿走剩下的', async ({
+    window,
+    app,
+  }) => {
+    await resize(window, app, 1440, 960)
     await openVideo(window)
 
     const body = await box(window, 'play-body')
-    const lib = await box(window, 'video-library')
     const main = await box(window, 'play-main')
     const col = await box(window, 'transcript-col')
+    const stage = await box(window, 'player-stage')
 
-    // 固定宽度的两列。+1 是那条 1px 分隔边框
-    expect(lib.width).toBeGreaterThanOrEqual(220)
-    expect(lib.width).toBeLessThanOrEqual(221)
-    expect(col.width).toBeGreaterThanOrEqual(460)
-    expect(col.width).toBeLessThanOrEqual(461)
+    // 字幕栏在右边，而且封顶 520
+    expect(col.x).toBeGreaterThan(main.x + main.width - 1)
+    expect(col.width).toBeLessThanOrEqual(520)
+    expect(col.width).toBeGreaterThanOrEqual(400)
+    // 左栏约三分之二：至少比字幕栏宽一半以上
+    expect(main.width).toBeGreaterThan(col.width * 1.5)
+    // 两栏加起来（连同字幕栏右边那 32px 留白）正好铺满
+    expect(Math.round(main.width + col.width + 32)).toBe(Math.round(body.width))
 
-    // 中列吃掉剩下的全部宽度
-    expect(Math.round(lib.width + main.width + col.width)).toBe(Math.round(body.width))
+    // 视频撑满左栏的内容宽度（左 48 / 右 32 的留白），16:9
+    expect(Math.round(stage.x)).toBe(Math.round(main.x + 48))
+    expect(Math.round(stage.width)).toBe(Math.round(main.width - 48 - 32))
+    expect(Math.abs(stage.width / stage.height - 16 / 9)).toBeLessThan(0.02)
 
-    // 三列**等高**而且顶边对齐：有一列塌成内容高的话，整页会露出一块 --bg
-    for (const [name, b] of [
-      ['视频库', lib],
-      ['中列', main],
-      ['字幕列', col],
-    ] as const) {
-      expect(Math.round(b.y), `${name}的顶边没对齐`).toBe(Math.round(body.y))
-      expect(Math.round(b.height), `${name}的高度和三列区不一致`).toBe(Math.round(body.height))
-    }
+    // 左栏撑满高度；字幕栏顶上留了 28px，底边和左栏齐平
+    expect(Math.round(main.y)).toBe(Math.round(body.y))
+    expect(Math.round(main.height)).toBe(Math.round(body.height))
+    expect(Math.round(col.y)).toBe(Math.round(body.y + 28))
+    expect(Math.round(col.y + col.height)).toBe(Math.round(body.y + body.height))
 
-    // 列与列之间不留间隙（紧挨着，差值就是那条 1px 线）
-    expect(Math.abs(main.x - (lib.x + lib.width))).toBeLessThanOrEqual(1)
-    expect(Math.abs(col.x - (main.x + main.width))).toBeLessThanOrEqual(1)
+    // 两栏之间是一条 1px 的竖细线（字幕栏的左边框）
+    const line = await window
+      .getByTestId('transcript-col')
+      .evaluate((el) => getComputedStyle(el).borderLeftWidth)
+    expect(line).toBe('1px')
   })
 
-  test('窗口拉宽时字幕列仍然是 460，多出来的宽度全给中列', async ({ window, app }) => {
+  /**
+   * 设计稿的分法：左栏的伸展权重是字幕栏的 999 倍。所以窗口拉宽时
+   * 字幕栏几乎不动（400 出头，永远不超过 520），多出来的宽度都给视频。
+   */
+  test('窗口拉宽时字幕栏几乎不变，多出来的宽度全给左栏', async ({ window, app }) => {
     await resize(window, app, 1300)
     await openVideo(window)
     const narrowMain = await box(window, 'play-main')
@@ -80,17 +88,20 @@ test.describe('三列', () => {
     const wideMain = await box(window, 'play-main')
     const wideCol = await box(window, 'transcript-col')
 
-    expect(Math.round(wideCol.width)).toBe(Math.round(narrowCol.width))
-    expect(Math.round(wideMain.width - narrowMain.width)).toBe(300)
+    expect(wideCol.width - narrowCol.width).toBeLessThan(2)
+    expect(wideCol.width).toBeLessThanOrEqual(520)
+    expect(Math.round(wideMain.width - narrowMain.width)).toBeGreaterThanOrEqual(299)
   })
 
   /**
-   * 字幕的滚动发生在**字幕列里面**，整个文档一动不动。
-   * 文档一滚，顶栏就会从原生红黄绿按钮底下溜走（它们钉死在窗口左上角）。
+   * 字幕的滚动发生在**字幕栏里面**，整个文档一动不动。
+   * 文档一滚，顶栏就会从原生红黄绿按钮底下溜走（它们钉死在窗口左上角）；
+   * 视频和跟读控制也会跟着滚出去——读到第 30 句时就按不到「继续」了。
    */
-  test('滚字幕不会把整个页面滚起来（顶栏钉得住）', async ({ window, app }) => {
+  test('滚字幕不会把整个页面滚起来（顶栏和视频都钉得住）', async ({ window, app }) => {
     await resize(window, app, 1440)
     await openVideo(window)
+    const stageBefore = await box(window, 'player-stage')
 
     await window.getByTestId('transcript-body').evaluate((el) => el.scrollTo({ top: 400 }))
     await expect
@@ -100,221 +111,120 @@ test.describe('三列', () => {
     const docScroll = await window.evaluate(() => ({
       y: globalThis.window.scrollY,
       overflow: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+      body: (document.querySelector('[data-testid="app-body"]') as HTMLElement).scrollTop,
     }))
     expect(docScroll.y).toBe(0)
     expect(docScroll.overflow, '整个文档出现了纵向滚动，顶栏会被滚走').toBeLessThanOrEqual(1)
+    expect(docScroll.body, '顶栏以下的整块被滚动了').toBe(0)
 
     const bar = await box(window, 'topbar')
     expect(bar.y).toBe(0)
+    expect((await box(window, 'player-stage')).y).toBe(stageBefore.y)
   })
 })
 
-test.describe('提示条区域', () => {
+test.describe('顶栏下面没有全宽的提示条', () => {
   /*
     把四个上限档位换成 KB 级（和 recording.spec 同一个办法），再种 3 条
-    20KB 的录音：启动时占用就已经超过 500MB 那一档（这里是 20KB），
-    提示条一进来就在。直接写 maxBytes: 100_000 是不行的——
-    它会被吸附到最近的真实档位（100MB），怎么种都满不了。
+    20KB 的录音：启动时占用就已经超过 500MB 那一档（这里是 20KB）。
+    直接写 maxBytes: 100_000 是不行的——它会被吸附到最近的真实档位（100MB），怎么种都满不了。
+
+    录音空间满了以前是顶栏下面一条全宽的提示条；现在那条说明在跟读控制里（设计稿 Errors），
+    只在用户按了录音之后出现。顶栏和正文之间什么都不再插进来。
   */
   test.use({
     recordMaxBytes: '4096,20480,40960,0',
     seedRecordings: { files: 3, bytesEach: 20_000 },
   })
 
-  test('提示条横跨全宽、把三列往下推，而不是浮在上面', async ({ window, app }) => {
+  test('录音空间满着：正文紧贴顶栏；说明在跟读控制里、在布局流里，不是浮层', async ({ window, app }) => {
     await resize(window, app, 1440)
     await openVideo(window)
-
-    const notice = window.getByTestId('record-limit-notice')
-    await expect(notice).toBeVisible()
 
     const bar = await box(window, 'topbar')
-    const notices = await box(window, 'notices')
-    const body = await box(window, 'play-body')
+    const bodyBox = await box(window, 'app-body')
+    expect(Math.round(bodyBox.y), '顶栏和正文之间多出了东西').toBe(Math.round(bar.y + bar.height))
 
-    // 横跨全宽
-    expect(Math.round(notices.width)).toBe(1440)
-    // 紧贴顶栏下沿
-    expect(Math.round(notices.y)).toBe(Math.round(bar.y + bar.height))
+    // 按了录音才说话
+    await playToEndOf(window, 1)
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('record-full')).toBeVisible()
+
+    const full = await box(window, 'record-full')
+    const shadow = await box(window, 'shadow-bar')
+    // 在跟读控制里面
+    expect(full.y).toBeGreaterThanOrEqual(shadow.y)
+    expect(full.y + full.height).toBeLessThanOrEqual(shadow.y + shadow.height + 0.5)
     /*
-      **把三列往下推**：三列的顶边正好接在提示条下沿。
-      浮层的话这个等式不成立——三列会仍然贴着顶栏，被提示条盖住一截。
+      **在布局流里**：排在上面那行提示的下面，不压着它；跟读控制的底边跟着它往下长。
+      （窗口不够高时视频按剩下的高度缩窄，仍是 16:9，跟读控制整块仍在可视区里。）
+      浮层的话它会和提示重叠，跟读控制也不会因为它变高。
     */
-    expect(notices.height).toBeGreaterThan(0)
-    expect(Math.round(body.y), '三列没有被提示条推下去，说明它是浮在上面的').toBe(
-      Math.round(notices.y + notices.height),
-    )
-  })
-
-  test('两条提示同时出现时，录音已满排在到点提醒上面', async ({ window, app }) => {
-    await resize(window, app, 1440)
-    await expect(window.getByTestId('record-limit-notice')).toBeVisible()
-
-    /*
-      2 秒的目标 + 开表 → 到点提醒很快就来。
-
-      ⚠️ 这一段**等的是真实时间**：计时器要真的走够 2 秒、ticker 要跳到，
-      提醒才会出现。整套 e2e 串行跑的时候机器上同时有别的 Electron 在起、
-      在写盘，这里偶尔会比平时慢（2026-10-20 整套跑时红过一次，
-      单跑五遍都绿、之后整套再跑也绿）。给够时间，断言本身一个字没动。
-    */
-    await window.evaluate(() => globalThis.window.api.setStudyGoal(2_000))
-    await window.reload()
-    await expect(window.getByTestId('record-limit-notice')).toBeVisible({ timeout: 20_000 })
-    await window.getByTestId('study-toggle').click()
-    await expect(window.getByTestId('study-reminder')).toBeVisible({ timeout: 20_000 })
-
-    const full = await box(window, 'record-limit-notice')
-    const remind = await box(window, 'study-reminder')
-    expect(
-      full.y,
-      '到点提醒排在了录音已满上面——要用户做决定的那条应该在上',
-    ).toBeLessThan(remind.y)
-
-    await shoot(window, 'timer-5-two-notices')
-  })
-})
-
-test.describe('视频库收起', () => {
-  test('手动收起：变成 48px 窄条，而且存得住（重启还是收着的）', async ({ window, app }) => {
-    await resize(window, app, 1440)
-    await openVideo(window)
-
-    const open = await box(window, 'video-library')
-    expect(open.width).toBeGreaterThanOrEqual(220)
-
-    await window.getByTestId('library-collapse').click()
-    const rail = window.locator('[data-testid="video-library"][data-collapsed="true"]')
-    await expect(rail).toBeVisible()
-    expect(Math.round((await rail.boundingBox())!.width)).toBe(48)
-
-    /*
-      列表整个不渲染，不是 CSS 藏起来——藏起来的话 48px 的窄条里
-      仍然挂着一堆 data-testid，用例会命中用户根本点不到的按钮。
-    */
-    await expect(window.getByTestId('library-list')).toHaveCount(0)
-    await expect(window.getByTestId('library-remove')).toHaveCount(0)
-
-    // 重启之后还是收着的
-    await window.reload()
-    await expect(
-      window.locator('[data-testid="video-library"][data-collapsed="true"]'),
-      '手动收起没有存住',
-    ).toBeVisible()
-
-    // 再展开，同样存得住
-    await window.getByTestId('library-expand').click()
-    await expect(window.locator('[data-testid="video-library"][data-collapsed="false"]')).toBeVisible()
-    await window.reload()
-    await expect(window.locator('[data-testid="video-library"][data-collapsed="false"]')).toBeVisible()
-  })
-
-  test('窗口窄到 1280 以下自动收成窄条，拉宽回来自动展开', async ({ window, app }) => {
-    await resize(window, app, 1440)
-    await openVideo(window)
-    await expect(window.locator('[data-testid="video-library"][data-collapsed="false"]')).toBeVisible()
-
-    await resize(window, app, 1200)
-    const rail = window.locator('[data-testid="video-library"][data-collapsed="true"]')
-    await expect(rail).toBeVisible()
-    await expect(rail).toHaveAttribute('data-auto', 'true')
-
-    await resize(window, app, 1440)
-    await expect(window.locator('[data-testid="video-library"][data-collapsed="false"]')).toBeVisible()
+    const hint = await box(window, 'shadow-hint')
+    expect(full.height).toBeGreaterThan(60)
+    expect(full.y).toBeGreaterThanOrEqual(hint.y + hint.height)
+    expect(shadow.y + shadow.height).toBeLessThanOrEqual(await window.evaluate(() => globalThis.innerHeight))
+    const stage = await box(window, 'player-stage')
+    expect(Math.abs(stage.width / stage.height - 16 / 9), '视频被压扁了').toBeLessThan(0.01)
+    // 顶栏和正文的接缝没动
+    expect(Math.round((await box(window, 'app-body')).y)).toBe(Math.round(bodyBox.y))
   })
 
   /**
-   * ⚠️ 这一条是"自动"和"手动"分家的全部意义（§7.3）。
-   *
-   * 自动收起要是也落库，把窗口拖窄一次就等于替用户改掉了他的偏好：
-   * 再拖宽回来视频库还是收着的，而他从没点过收起。
+   * v2.2 去掉了"达到今日目标"的全宽横幅（进度环变绿就是反馈）。
    */
-  test('自动收起不落库：窄过一次再拉宽，视频库照样是展开的', async ({ window, app }) => {
+  test('达到今日目标时不多出任何提示：正文的位置不动', async ({ window, app }) => {
     await resize(window, app, 1440)
-    await openVideo(window)
 
-    // 窄窗口下自动收起
-    await resize(window, app, 1150)
-    await expect(window.locator('[data-testid="video-library"][data-collapsed="true"]')).toBeVisible()
-
-    // 在窄窗口下重启——存库的那个值要是被自动收起改过，这里就会是收着的
+    // 2 秒的目标 + 开表 → 很快就达成。等的是真实时间，给够余量
+    await window.evaluate(() => globalThis.window.api.setStudyGoal(2_000))
     await window.reload()
-    await resize(window, app, 1440)
-    await expect(
-      window.locator('[data-testid="video-library"][data-collapsed="false"]'),
-      '自动收起被存进库里了：拖窄一次就改掉了用户的偏好',
-    ).toBeVisible()
-  })
+    await expect(window.getByTestId('url-input')).toBeVisible({ timeout: 20_000 })
+    const before = await box(window, 'app-body')
 
-  test('窄窗口下临时展开：浮在中列上面，点外面收回去，也不落库', async ({ window, app }) => {
-    await resize(window, app, 1150)
-    await openVideo(window)
-    await window.getByTestId('library-expand').click()
+    await window.getByTestId('today-open').click()
+    await window.getByTestId('study-toggle').click()
+    await expect(window.locator('[data-testid="study-timer"][data-reached="true"]')).toBeVisible({
+      timeout: 20_000,
+    })
+    await window.keyboard.press('Escape')
 
-    const lib = window.locator('[data-testid="video-library"][data-floating="true"]')
-    await expect(lib).toBeVisible()
-
-    // 真的浮着：它压在中列上面，而中列的左边界没有被推开
-    const libBox = (await lib.boundingBox())!
-    const main = await box(window, 'play-main')
-    const gutter = await box(window, 'library-gutter')
-    expect(Math.round(gutter.width), '没留窄条的位置，开关浮层会让中列左右跳').toBe(48)
-    expect(libBox.width).toBeGreaterThanOrEqual(220)
-    expect(libBox.x + libBox.width, '视频库没有压在中列上面，说明它还在布局流里').toBeGreaterThan(
-      main.x,
-    )
-
-    /*
-      点外面收回去。点**链接框**而不是视频区：浮层压着中列的左边一截，
-      点那块地方会被浮层自己接走（Playwright 会判成"元素被遮挡"一直重试）。
-      链接框的中心在浮层右边，是一次真正落在外面的点击。
-    */
-    await window.getByTestId('url-input').click()
-    await expect(window.locator('[data-testid="video-library"][data-collapsed="true"]')).toBeVisible()
-
-    // 临时展开也不落库：拉宽之后仍然是展开的（库里那个值从没被改过）
-    await resize(window, app, 1440)
-    await expect(window.locator('[data-testid="video-library"][data-collapsed="false"]')).toBeVisible()
+    await expect(window.getByTestId('study-reminder')).toHaveCount(0)
+    expect((await box(window, 'app-body')).y, '达成目标把正文推下去了').toBe(before.y)
   })
 })
 
-/** 留档截图：1100 / 1280 两个宽度 × 展开 / 收起 */
-test('四个宽度状态的留档截图', async ({ window, app }) => {
-  await resize(window, app, 1280)
+test('三个宽度的留档截图', async ({ window, app }) => {
+  await resize(window, app, 1440, 960)
   await openVideo(window)
-  await shoot(window, 'layout-1280-open')
+  await shoot(window, 'layout-1440')
 
-  await window.getByTestId('library-collapse').click()
-  await expect(window.locator('[data-testid="video-library"][data-collapsed="true"]')).toBeVisible()
-  await shoot(window, 'layout-1280-collapsed')
+  await resize(window, app, 1280, 880)
+  await shoot(window, 'layout-1280')
 
-  await window.getByTestId('library-expand').click()
-  await resize(window, app, 1100)
-  // 1100 < 1280：这里本来就是自动收起的窄条
-  await expect(window.locator('[data-testid="video-library"][data-collapsed="true"]')).toBeVisible()
-  await shoot(window, 'layout-1100-rail')
-
-  await window.getByTestId('library-expand').click()
-  await expect(window.locator('[data-testid="video-library"][data-floating="true"]')).toBeVisible()
-  await shoot(window, 'layout-1100-floating')
+  const [minW, minH] = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].getMinimumSize(),
+  )
+  await resize(window, app, minW, minH)
+  await shoot(window, 'layout-min')
 })
 
 /**
- * 窗口最矮能缩到多少（BACKLOG #38）。
+ * 窗口最小能缩到多少（BACKLOG #38）。
  *
  * 和 `study.spec` 那条 minWidth 用例同一个写法：**从应用自己问**
- * `getMinimumSize()`，不把 700 写死在断言里。写死的话，调小 minHeight 时
- * 红的会是"窗口能缩到比声明更矮"——报的原因是错的，而真正的问题
- * （那个高度下视频被挤小）压根没被量到。
+ * `getMinimumSize()`，不把数字写死在断言里。写死的话，改下限时
+ * 红的会是"窗口能缩到比声明更小"，报的原因是错的，真正的问题（那个尺寸下视频变形、
+ * 控制被挤出去）压根没被量到。
  */
-test.describe('最小窗口高度', () => {
+test.describe('最小窗口', () => {
   test('声明了 minHeight，而且真的钳得住', async ({ window, app }) => {
     const [, declared] = await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].getMinimumSize(),
     )
     expect(declared, 'BrowserWindow 没声明 minHeight，窗口能被拖到任意矮').toBeGreaterThan(0)
 
-    // 按到比它更矮，让 Electron 自己钳回去——钳不住的话那个声明只是装饰
+    // 按到比它更矮，让 Electron 自己钳回去。钳不住的话那个声明只是装饰
     const [, height] = await app.evaluate(({ BrowserWindow }, target) => {
       const win = BrowserWindow.getAllWindows()[0]
       win.setSize(1280, target)
@@ -323,41 +233,129 @@ test.describe('最小窗口高度', () => {
     expect(height, 'minHeight 声明了但没钳住').toBe(declared)
   })
 
-  test('在它允许的最矮处，播放页的视频没有被挤小、中列也不出滚动条', async ({ window, app }) => {
+  /**
+   * 视频缩窄时的外框：深色、满宽，左右和下面那排跟读控制对齐；视频在里面居中。
+   * 只缩视频不留外框的话，右边会空出一条白地，视频的右缘和下面的墨线、按钮对不上。
+   */
+  async function expectFramed(page: Page, main: { x: number; width: number }) {
+    const frame = await box(page, 'player-status')
+    const stage = await box(page, 'player-stage')
+    const controls = await box(page, 'shadow-bar')
+    expect(Math.round(frame.x)).toBe(Math.round(main.x + 48))
+    expect(Math.round(frame.width)).toBe(Math.round(main.width - 48 - 32))
+    expect(Math.round(frame.x)).toBe(Math.round(controls.x))
+    expect(Math.round(frame.x + frame.width)).toBe(Math.round(controls.x + controls.width))
+    expect(Math.round(stage.height)).toBe(Math.round(frame.height))
+    expect(Math.abs(stage.x + stage.width / 2 - (frame.x + frame.width / 2)), '视频没在外框里居中').toBeLessThan(1)
+    const bg = await page.getByTestId('player-status').evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(bg, '外框不是墨色实底，两边会露出白地').toBe('rgb(18, 18, 18)')
+  }
+
+  /**
+   * 默认窗口（1440×880，最常用的那个）：跟读控制给「播放选项」浮层留了高度（见 play.css 的 .ep-shadow），
+   * 视频因此比满宽矮一点。外框仍满宽，视频居中、16:9，不能出现视频右缘和下面那排按钮对不齐。
+   */
+  test('默认窗口：视频 16:9，外框和跟读控制一样宽，视频在里面居中', async ({ window, app }) => {
+    await resize(window, app, 1440, 880)
     await openVideo(window)
-    await window.getByTestId('shadow-toggle').click()
+    const main = await box(window, 'play-main')
+    const stage = await box(window, 'player-stage')
+    expect(Math.abs(stage.width / stage.height - 16 / 9), '视频不是 16:9').toBeLessThan(0.01)
+    await expectFramed(window, main)
+  })
 
-    const [, declared] = await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].getMinimumSize(),
-    )
+  /** 最小窗口下的几何：两栏不折行、不横向滚动；视频满宽、16:9；跟读控制整块在可视区里，左栏不出滚动条 */
+  async function expectFitsAtMinimum(page: Page, label: string) {
+    const main = await box(page, 'play-main')
+    const col = await box(page, 'transcript-col')
+    expect(col.x, `${label}：字幕栏被挤到了下面`).toBeGreaterThan(main.x + main.width - 1)
+    expect(Math.round(col.y)).toBe(Math.round(main.y + 28))
 
-    // 先在一个宽松高度量一次"本来应该多大"
-    await resize(window, app, 1280, 880)
-    const roomy = await window
-      .getByTestId('player-stage')
-      .evaluate((el) => Math.round(el.getBoundingClientRect().height))
-
-    await resize(window, app, 1280, declared)
-
-    const tight = await window.getByTestId('player-stage').evaluate((el) => {
-      const main = el.closest('.play-main') as HTMLElement
+    const overflow = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="play-main"]') as HTMLElement
       return {
-        stageH: Math.round(el.getBoundingClientRect().height),
-        mainOverflow: main.scrollHeight - main.clientHeight,
+        docX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        mainX: el.scrollWidth - el.clientWidth,
+        mainY: el.scrollHeight - el.clientHeight,
       }
     })
+    expect(overflow.docX, `${label}：出现了横向滚动`).toBeLessThanOrEqual(0)
+    expect(overflow.mainX).toBeLessThanOrEqual(0)
+    expect(overflow.mainY, `${label}：左栏出现了纵向滚动条`).toBeLessThanOrEqual(0)
 
-    /*
-      ⚠️ 这两条是**同一件事的两面**，都要：中列一旦装不下就出纵向滚动条，
-      滚动条吃掉宽度，16:9 的视频跟着按比例变小。实测 680 时
-      568×320 → 553×311。只验其中一条的话，另一种退化方式会漏过去。
-    */
-    expect(tight.mainOverflow, '中列在最矮高度下出现了纵向滚动条').toBe(0)
-    expect(tight.stageH, `视频在最矮高度下被挤小了（${roomy} → ${tight.stageH}）`).toBe(roomy)
+    // 视频是 16:9，而且没有为了让高度缩窄：撑满左栏的内容宽度
+    const stage = await box(page, 'player-stage')
+    expect(Math.abs(stage.width / stage.height - 16 / 9), `${label}：视频不是 16:9`).toBeLessThan(0.01)
+    expect(Math.round(stage.width), `${label}：最小窗口下视频没有满宽`).toBe(Math.round(main.width - 48 - 32))
 
-    // 播放条整条仍然在可视区里
-    const controls = await box(window, 'controls')
-    const vh = await window.evaluate(() => globalThis.innerHeight)
-    expect(controls.y + controls.height, '播放条被挤出可视区').toBeLessThanOrEqual(vh)
+    const controls = await box(page, 'shadow-bar')
+    const vh = await page.evaluate(() => globalThis.innerHeight)
+    expect(controls.y + controls.height, `${label}：跟读控制被挤出了可视区`).toBeLessThanOrEqual(vh)
+  }
+
+  /**
+   * 最小窗口是按"最窄时视频满宽 16:9 + 跟读控制最高的状态 + 一条出错说明"量出来的
+   * （见 electron/main/index.ts 的 minHeight）。这里把最高的那个状态真的走出来：
+   * 录下一句（多出回听那一行），再在同一句上开麦失败（多出一条说明）。
+   */
+  test('在它允许的最小处：视频满宽、16:9；录下 + 一条出错说明时跟读控制也整块看得见', { tag: '@smoke' }, async ({
+    window,
+    app,
+  }) => {
+    const [declaredW, declaredH] = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].getMinimumSize(),
+    )
+    await resize(window, app, declaredW, declaredH)
+    await openVideo(window)
+    await expectFitsAtMinimum(window, '刚打开')
+    // 跟读那一排按钮在最窄处也排在一行里（「下一句」不掉到第二行）
+    const tops = await window
+      .locator('.ep-shadow-actions > *')
+      .evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))])
+    expect(tops, '跟读按钮折成了两行').toHaveLength(1)
+
+    await installFakeMic(window)
+    await playToEndOf(window, 1)
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('record-live')).toBeVisible()
+    await window.waitForTimeout(800)
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('record-review-row')).toBeVisible()
+
+    await installFakeMic(window, 'denied')
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('mic-error')).toBeVisible()
+    await expect(window.getByTestId('record-review-row')).toBeVisible()
+    await expectFitsAtMinimum(window, '录下 + 出错说明')
+    for (const id of ['shadow-state', 'record-toggle', 'record-review-row', 'shadow-hint', 'mic-error']) {
+      await expect(window.getByTestId(id), `${id} 不在可视区里`).toBeInViewport({ ratio: 1 })
+    }
+  })
+
+  /**
+   * 窗口又宽又矮时左栏很宽，满宽的 16:9 视频比窗口能给的还高。
+   * 这时视频按剩下的高度反推宽度：仍是 16:9、在满宽的深色外框里居中，跟读控制照样整块看得见。
+   */
+  test('又宽又矮：视频按高度反推宽度，仍是 16:9、在满宽的外框里居中，跟读控制不被挤出去', async ({ window, app }) => {
+    const [, declaredH] = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].getMinimumSize(),
+    )
+    await resize(window, app, 1800, declaredH)
+    await openVideo(window)
+
+    const main = await box(window, 'play-main')
+    const stage = await box(window, 'player-stage')
+    expect(Math.abs(stage.width / stage.height - 16 / 9), '视频不是 16:9').toBeLessThan(0.01)
+    expect(stage.width, '这个尺寸下视频本来就放得下满宽，用例没验到缩窄').toBeLessThan(main.width - 48 - 32 - 20)
+    await expectFramed(window, main)
+
+    const mainY = await window
+      .getByTestId('play-main')
+      .evaluate((el) => el.scrollHeight - el.clientHeight)
+    expect(mainY, '左栏出现了纵向滚动条').toBeLessThanOrEqual(0)
+    const controls = await box(window, 'shadow-bar')
+    expect(controls.y + controls.height).toBeLessThanOrEqual(await window.evaluate(() => globalThis.innerHeight))
+    // 控制区仍然撑满左栏宽度，不跟着视频缩
+    expect(Math.round(controls.width)).toBe(Math.round(main.width - 48 - 32))
   })
 })

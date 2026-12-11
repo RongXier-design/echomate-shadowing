@@ -66,7 +66,6 @@ test('@live 打包后查词走真实词典 + 真实 LLM', async ({ window, userD
     .waitFor({ timeout: 150_000 })
 
   const term = await selectFirstWord(window, 0)
-  await window.getByTestId('lookup-trigger').click()
 
   await expect(window.getByTestId('lookup-card')).toBeVisible({ timeout: 90_000 })
   // 卡片里必须真有内容——空壳也能"可见"

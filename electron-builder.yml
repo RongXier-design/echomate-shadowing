@@ -49,46 +49,22 @@ files:
   - '!node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*'
   - '!node_modules/better-sqlite3/prebuilds/darwin-x64.node'
   # ─────────────────────────────────────────────────────────────────────
-  # VAD 的两个包**整个不进包**，省 146 MB（v1-M7 实测 518 → 372 MB）。
-  #
-  # 它们是 dependencies，所以 electron-builder 默认会把整个目录塞进 asar，
-  # 而**运行时一个字节都不会去读**：
-  #   · JS 已经被 Vite 打进 out/renderer/assets/index-*.js
-  #   · 真正要按文件加载的两个资源，构建时已经产出到 out/renderer 下
-  #     （silero_vad_v5.onnx 走 public/，ort 的 .wasm/.mjs 走 Vite `?url`）
-  #   · 主进程和 preload 压根不 import 它们
-  # 留着等于把同一批文件装两遍，而且是**最胖的那批**：
-  #   onnxruntime-web  139 MB —— 四个 wasm 变体（jsep 27 / asyncify 26 /
-  #                              jspi 16 / 基础 14），我们只用基础那个
-  #   @ricky0123/vad-web 6.6 MB —— 三个 onnx 模型，我们只用 v5
-  #
-  # ⚠️ 前提是"渲染进程完全自包含"。哪天主进程要直接 require 它们
-  # （比如把 VAD 挪到主进程），这两行必须一起删掉，否则打包后 require 不到。
-  # tests/packaged/vad.spec.ts 盯着模型和 wasm 真的加载得起来。
-  - '!node_modules/onnxruntime-web'
-  - '!node_modules/@ricky0123/vad-web'
-  # ─────────────────────────────────────────────────────────────────────
   # 运行时没有任何引用路径的包（v2.1-M0，实测省 11.61 MiB）。
   #
   # 判定方法不是"看着像前端包"，是把打包产物里的 import 全列出来：
   # `out/main/index.js` + `out/preload/index.mjs` 一共只引用三个外部模块
   # （electron / @anthropic-ai/sdk / better-sqlite3），`out/renderer/assets/*.js`
   # 一个裸模块都不引用（Vite 全打进去了）。从那三个根算 dependencies 闭包，
-  # asar 里 22 个顶层条目只有 9 个在闭包内，剩下 13 个是上面 VAD 那条
-  # 同样的情形——dependencies 声明着、运行时谁都不读：
+  # asar 里有一批顶层条目不在闭包内——dependencies 声明着、运行时谁都不读：
   #   react-dom        7.69 MiB ┐ 渲染进程的 JS 已经被 Vite 打进
   #   react            0.17 MiB ┤ out/renderer/assets/index-*.js，
   #   scheduler        0.08 MiB ┤ 包里这一份从头到尾没人 require
   #   zustand          0.06 MiB ┘
-  #   protobufjs       2.79 MiB ┐ onnxruntime-web 的传递依赖。
-  #   onnxruntime-common 0.39 MiB┤ 上面已经把 onnxruntime-web 整个排除了，
-  #   flatbuffers      0.23 MiB ┤ 这些是它留下的"孤儿依赖"——
-  #   long / platform / guid-typescript / @protobufjs/*  0.17 MiB ┘ 根没了，叶子还在
   #   @types/node + undici-types  只有 .d.ts，运行时不存在的东西
   #
-  # ⚠️ 和 VAD 那两条一样，前提是"渲染进程完全自包含 + 主进程只引那三个模块"。
-  # 哪天主进程要直接 import 其中任何一个（比如把 React 搬去主进程做 SSR、
-  # 或者 VAD 挪到主进程），对应那行必须删掉，否则打包后 require 不到，
+  # ⚠️ 前提是"渲染进程完全自包含 + 主进程只引那三个模块"。
+  # 哪天主进程要直接 import 其中任何一个（比如把 React 搬去主进程做 SSR），
+  # 对应那行必须删掉，否则打包后 require 不到，
   # 表现是**dev 全绿、装完就崩**。
   # tests/packaged/slimming.spec.ts 的「asar 里只有运行时真正要用的包」用白名单对账：
   # 新增运行时依赖时它会红，提醒人回来看这一段。同一个文件里还有一条
@@ -108,12 +84,6 @@ files:
   - '!node_modules/react-dom'
   - '!node_modules/scheduler'
   - '!node_modules/zustand'
-  - '!node_modules/protobufjs'
-  - '!node_modules/@protobufjs'
-  - '!node_modules/onnxruntime-common'
-  - '!node_modules/flatbuffers'
-  - '!node_modules/long'
-  - '!node_modules/platform'
   - '!node_modules/guid-typescript'
   - '!node_modules/@types'
   - '!node_modules/undici-types'
@@ -221,28 +191,31 @@ mac:
   # ⚠️ entitlements **只在 hardenedRuntime 打开时才被强制执行**，所以现在
   # 少了麦克风那条也照样能录音。现在就配好，是为了将来打开它做公证时
   # 不会静默丢掉麦克风权限——那种失败不报错、不弹窗，只表现成
-  # "自动跟读永远检测不到说话"。理由写在文件里。
+  # "按了开始录音却什么都没录上"。理由写在文件里。
   entitlements: build/entitlements.mac.plist
   # 上面是 ad-hoc 签名，本来就过不了 Gatekeeper 评估，不必让它卡住打包
   gatekeeperAssess: false
   extendInfo:
-    # v1 VAD 要用麦克风。**没有这一条，macOS 连授权弹窗都不弹，直接静默拒绝**，
-    # 表现成"VAD 启动了但永远检测不到说话"——查半天查不到原因。
+    # 跟读录音要用麦克风。**没有这一条，macOS 连授权弹窗都不弹，直接静默拒绝**，
+    # 表现成"按了开始录音却开不了麦"——查半天查不到原因。
     # 文案会原样显示在系统的授权弹窗里，所以要说人话、说清用途。
     #
     # ⚠️ **v2-M4 改过这句话（2026-10-15，TDD §6.5）。** 原文是
     #   "…录音只在本机处理，不会上传、不会保存。"
-    # 跟读录音（默认关、用户主动开）会把跟读存成 WAV 放在应用数据目录里，
+    # 跟读录音会把跟读存成 WAV 放在应用数据目录里，
     # "不会保存"就不再成立。承诺和实际行为不一致比说得含糊严重得多，
-    # 所以这里改成"只在本机处理与保存、不会上传"，并点明录音是个要自己开的功能。
-    # 设置页那一处（SettingsPanel 的 RecordSettings）同时改，两处必须一致。
+    # 所以这里改成"只在本机处理与保存、不会上传"。
     #
     # ⚠️ 改完**必须重新打包**才会进 Info.plist（M6）——dev 下看不出任何区别，
     # 而真机上用户看到的是旧文案。
     # ⚠️ **v2-M5 把开头的应用名换成了 EchoMate（2026-10-21，§7.1 第 8 条）。**
-    # 后半句「只在本机处理与保存，不会上传」是 M4 定的措辞，一个字都没动——
-    # 它和设置页 RecordSettings 那段是一对（tests/e2e/recording.spec.ts 盯着）。
-    NSMicrophoneUsageDescription: EchoMate 需要使用麦克风，来判断你这一句是否跟读完成，从而自动继续播放；开启「跟读录音」后还会把你的跟读录下来，供你回听。音频只在本机处理与保存，不会上传。
+    # 后半句「只在本机处理与保存，不会上传」是 M4 定的措辞，一个字都没动。
+    # ⚠️ **v2.2 改了前半句。** 自动跟读（听到你读完自动继续）删掉了，
+    # 麦克风现在只有一个用途：你在跟读时按下「开始录音」，把这一句录下来供回听。
+    # 原文还说"来判断你这一句是否跟读完成，从而自动继续播放"——那件事已经不存在了。
+    # 录音也不再有开关（按了「开始录音」才录）；设置页那一行不再重复这句承诺，
+    # 界面上说这件事的地方是首次启动的麦克风那一屏（设计稿 Onb2）。
+    NSMicrophoneUsageDescription: EchoMate 需要使用麦克风，在你跟读时按下「开始录音」后把这一句录下来，供你回听、和原声对比。音频只在本机处理与保存，不会上传。
 
 dmg:
   # 产物名用 ASCII：中文文件名在终端里补全、在 scp/邮件里传都容易出岔子。

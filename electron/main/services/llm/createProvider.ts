@@ -107,11 +107,11 @@ export function createLlmProvider(
   if (missing.length > 0) {
     throw new LlmError(
       'NO_LLM_KEY',
-      `AI 解词还没配好，缺：${missing.join('、')}。打开「设置」补上就能用；词典查词不受影响。`,
+      `AI 讲解还没配好，缺：${missing.join('、')}。打开「设置」补上就能用；词典查词不受影响。`,
     )
   }
   // missing 空了就意味着 apiKey 一定有值，但 TS 从数组推不出这层关系，显式收一次
-  if (apiKey === null) throw new LlmError('NO_LLM_KEY', 'AI 解词还没配好，缺：API key。')
+  if (apiKey === null) throw new LlmError('NO_LLM_KEY', 'AI 讲解还没配好，缺：API key。')
 
   /**
    * 网络闸（v2 §2.1）。**必须排在上面三道 NO_LLM_KEY 检查之后**：

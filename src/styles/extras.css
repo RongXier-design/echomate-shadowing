@@ -1,0 +1,255 @@
+/*
+  启动加载画面、用到时才出现的提示、出错和提醒。
+  对应设计稿 Splash / Tips / Errors。类名一律 ex- 开头，不和别的样式文件撞。
+
+  按钮沿用 play.css 的 .ep-btn（次要按钮：白底墨色描边），这里只把说明里的那几个压矮到 32px。
+*/
+
+/* ───────────────────────── 启动加载画面（Splash） ───────────────────────── */
+
+/*
+  盖住整个窗口，包括顶栏。z-index 高过设置浮层（100）、删除确认（200）和
+  index.css 里最高的 300：启动那一刻不该有任何东西压在它上面。
+  整块可以拖动窗口——原生标题栏是藏着的，这时顶栏又被它盖住了。
+*/
+.ex-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 48px;
+  background: var(--bg);
+  color: var(--text);
+  opacity: 1;
+  /* 淡出是"揭开"：底下的界面已经就位。全应用两处退场动画之一（另一处是介绍盖板） */
+  transition: opacity var(--mo-slow) var(--mo-out);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+/* 正在淡出：不再拦鼠标，底下的界面这一刻就能点 */
+.ex-splash[data-phase='leaving'] {
+  opacity: 0;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+}
+
+.ex-splash-brand {
+  font-family: var(--display);
+  font-size: 64px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.ex-splash-status {
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.ex-splash-bar {
+  width: 100%;
+  height: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+/*
+  进度线：3 秒里从左走到九成，先快后慢——和加载画面最长显示的时间一样长，
+  所以它永远不会先走完再干等。就绪时（淡出那一刻）直接补满。
+  用 transform 而不是 width：不触发重排。
+
+  ⚠️ 这里的 3s 和曲线是动效变量之外的唯一例外（另一处是加载时"不知道进度"的那段来回走）：
+  它不是一次过渡，是一条假进度，时长必须和 SPLASH_MAX_MS 对上。
+*/
+.ex-splash-fill {
+  width: 100%;
+  height: 2px;
+  background: var(--text);
+  transform-origin: left center;
+  transform: scaleX(0.9);
+  animation: ex-splash-progress 3s cubic-bezier(0.2, 0.6, 0.3, 1) both;
+}
+
+.ex-splash[data-phase='leaving'] .ex-splash-fill {
+  animation: none;
+  transform: scaleX(1);
+}
+
+@keyframes ex-splash-progress {
+  from {
+    transform: scaleX(0.04);
+  }
+  to {
+    transform: scaleX(0.9);
+  }
+}
+
+.ex-splash-text {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+/*
+  「减少动态效果」：进度线停在设计稿画的那个位置（45%）不动，也不淡出——到点直接消失
+  （淡出靠时长变量归零，见 index.css 末尾）。
+*/
+@media (prefers-reduced-motion: reduce) {
+  .ex-splash-fill,
+  .ex-splash[data-phase='leaving'] .ex-splash-fill {
+    animation: none;
+    transform: scaleX(0.45);
+  }
+}
+
+/* ───────────────────────── 用到时才出现的提示（Tips） ───────────────────────── */
+
+/* 墨色细框：「提示」小标签 + 一句话 +「知道了」。窄的时候「知道了」折到下一行 */
+.ex-tip {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--text);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.ex-tip-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.ex-tip-text {
+  flex: 1 1 200px;
+}
+
+.ex-tip-ok {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.ex-tip-ok:hover {
+  color: var(--muted);
+}
+
+.ex-tip-ok:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* ───────────────────────── 出错和提醒（Errors） ───────────────────────── */
+
+/*
+  三行：圆点 + 粗体一句（发生了什么）、一句正文（影响什么）、一到两个按钮（下一步）。
+  颜色只落在第一行上，表示严重程度；正文和按钮永远是墨色。
+
+  红和黄就是组件规范里的那两个值（--bad / --warn）。
+*/
+.ex-note {
+  --ex-tone: var(--muted);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text);
+  /*
+    说明是悄悄插进来的：淡入一次，让按了键没反应的人余光看得到"这里多了一段话"。
+    出错和普通提醒同一个动作（不抖、不闪底色），严重程度只靠圆点和标题的颜色。
+    「知道了」之类的关闭是立刻没了。
+  */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
+}
+
+.ex-note[data-tone='bad'] {
+  --ex-tone: var(--bad);
+}
+
+.ex-note[data-tone='warn'] {
+  --ex-tone: var(--warn);
+}
+
+.ex-note-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ex-tone);
+  font-weight: 700;
+}
+
+.ex-note-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  /* 基线对齐时圆点会坐在字的底边上，往上抬到字的中线 */
+  transform: translateY(-1px);
+}
+
+.ex-note-body {
+  color: var(--primary-hover);
+}
+
+/* 附在正文后面的原话 / 具体原因：另起一行的小灰字 */
+.ex-note-detail {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.ex-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ep-btn.ex-note-btn {
+  height: 32px;
+  padding: 0 12px;
+}
+
+/* 字幕栏里：说明和上面的大标题之间不另加距离，由那一栏自己的 gap 管 */
+.ep-prep .ex-note {
+  max-width: 34em;
+}
+
+/* 跟读控制里：和上一行提示之间留一点，免得黏在一起 */
+.ep-shadow .ex-note,
+.ep-shadow .ex-tip {
+  margin-top: 4px;
+}
+
+/*
+  字幕栏里、字幕正文上面的那条提醒（只有自动字幕）：底下留一条细线和一点空，
+  不然滚动中的字幕会贴着它的按钮从下面钻出来。
+*/
+.ep-transcript > .ex-note {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}

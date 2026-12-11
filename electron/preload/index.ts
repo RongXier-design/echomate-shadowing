@@ -1,4 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
+// preload 的构建没有 @shared 别名（之前只用到类型，编译时就擦掉了）；这里要运行时的函数，走相对路径
+import { isMenuCommand, type MenuCommand } from '../../shared/menu'
+import type { MicAccess } from '@shared/mic'
+import type { TipId, TipsSeen } from '@shared/tips'
+import type { EmbedDiagnosis } from '@shared/youtube-embed'
 import type {
   AiExplainInput,
   AiExplainPush,
@@ -170,6 +175,11 @@ const api = {
     ipcRenderer.invoke('settings:save', input),
   /** 用一次最小的真实调用确认配置是通的 */
   probeLlm: (): Promise<ProbeResponse> => ipcRenderer.invoke('settings:probe'),
+  /**
+   * 用户看过钥匙串说明、点了「继续」。之后主进程才会去取存着的 key
+   * （在那之前，要用 key 的操作一律回 `KEYCHAIN_CONSENT`，不碰钥匙串）。
+   */
+  keychainConsent: (): Promise<void> => ipcRenderer.invoke('keychain:consent'),
 
   saveVocab: (card: LookupCard): Promise<VocabResponse> => ipcRenderer.invoke('vocab:save', card),
   listVocab: (): Promise<VocabEntry[]> => ipcRenderer.invoke('vocab:list'),
@@ -205,14 +215,14 @@ const api = {
     ipcRenderer.invoke('review:setConfig', config),
 
   /**
-   * M8 跟读断句参数 + v1-M5 自动跟读（VAD）参数。
+   * M8 跟读断句参数，连带遮盖和录音上限。
    *
    * setShadowConfig 返回的是主进程**清洗后**的值（超范围会被钳制），
    * 设置页要拿返回值回显，而不是回显自己刚发出去的那个——
    * 否则界面显示 99999ms、实际生效 2000ms，两边永远对不上。
    *
-   * v1 **不新增 channel**（TDD §5）：VAD 参数挂在这条已有通道上多带一个
-   * `vad` 字段。入参改成补丁，只写提到的那部分（见 ShadowSettingsPatch）。
+   * **不新增 channel**（TDD §5）：遮盖、录音都挂在这条已有通道上各带一个字段。
+   * 入参是补丁，只写提到的那部分（见 ShadowSettingsPatch）。
    */
   getShadowConfig: (): Promise<ShadowSettings> => ipcRenderer.invoke('shadow:getConfig'),
   setShadowConfig: (patch: ShadowSettingsPatch): Promise<ShadowSettings> =>
@@ -248,6 +258,9 @@ const api = {
   /** 毫秒入参，界面只给分钟档位（§5.4）；0 = 不设目标 */
   setStudyGoal: (goalMs: number): Promise<StudyResponse> =>
     ipcRenderer.invoke('study:setGoal', goalMs),
+  /** v2.2 达成目标时响不响一声（默认关）。写的那条回落库后的值，界面拿它回显 */
+  getStudyBeep: (): Promise<boolean> => ipcRenderer.invoke('study:getBeep'),
+  setStudyBeep: (on: boolean): Promise<boolean> => ipcRenderer.invoke('study:setBeep', on),
 
   /**
    * v2.1-M6 打卡面板（§9.2 / §9.3）。三条都只碰本地库，一次网络都不打。
@@ -299,7 +312,7 @@ const api = {
    * v2-M4 跟读录音（§6.4）。五条都**只读写本地文件和库，一次网络都不打**。
    *
    * 录音的两个**配置**（开关、空间上限）不在这里——它们挂在已有的
-   * `shadow:getConfig/setConfig` 上（和 vad / mask 一样）。这五条管的是
+   * `shadow:getConfig/setConfig` 上（和 mask 一样）。这五条管的是
    * **数据**：按视频按句子走，而且背着几十 KB 的音频。
    *
    * ⚠️ `saveRecording` 返回**判别联合**，失败必须看 `ok`（见 RecordingSaveResponse）：
@@ -343,6 +356,88 @@ const api = {
    * 真要防的东西不能靠它。
    */
   isPackaged: process.argv.includes('--shadow-packaged'),
+
+  /**
+   * 自检条要不要一直显示。默认不显示：它是排查用的验证面，上面是数据库和词典的完整路径，
+   * 对用户没有意义。以前只有打包版藏，开发方式启动时一直挂在页面底部，
+   * 看到的界面就和正式版不一样。启动时设 `SHADOW_SELFCHECK=1` 打开（E2E 默认打开）。
+   * 出问题时它照样现身，不受这个开关影响。和 `isPackaged` 一样走旗标，第一帧就准。
+   */
+  showSelfCheck: process.argv.includes('--shadow-selfcheck'),
+
+  /**
+   * 网络闸开着（`SHADOW_NO_NETWORK=1`，离线测试）。
+   *
+   * 渲染层只有一处会自己发外网请求：首屏推荐视频的缩略图（`<img>` 指向 i.ytimg.com）。
+   * 主进程那几个出口有 no-network.ts 拦着，`<img>` 拦不到——所以把闸的状态递过来，
+   * 界面据此直接画占位块、不渲染那个 `<img>`。
+   */
+  noNetwork: process.argv.includes('--shadow-no-network'),
+
+  /**
+   * 这次启动要不要出首次启动引导。来源是主进程读的库（`onboarding.doneAt` 在不在），
+   * 同样走旗标：第一帧就准，不会先画出首屏再被引导盖住。
+   */
+  firstRun: process.argv.includes('--shadow-first-run'),
+  /** 引导走完或被跳过。只写本地库 */
+  completeOnboarding: (): Promise<void> => ipcRenderer.invoke('onboarding:complete'),
+  /**
+   * 重看引导：示例视频是这一趟才进库的（true），或者已经收拾掉了（false）。
+   * 半路关了窗口的话，主进程下次开窗口时照这一行把它拿掉
+   */
+  markReplaySample: (added: boolean): Promise<void> => ipcRenderer.invoke('onboarding:replay-sample', added),
+
+  /**
+   * 启动加载画面的测试缝（主进程按 `SHADOW_SPLASH` 传旗标）：
+   * `'off'` 不显示，`'stall'` 让"就绪"永远不来（验 3 秒上限）。正常启动是 `'on'`。
+   * 同步值：加载画面要在第一帧就知道自己画不画。
+   */
+  splash: (process.argv.includes('--shadow-splash=off')
+    ? 'off'
+    : process.argv.includes('--shadow-splash=stall')
+      ? 'stall'
+      : 'on') as 'on' | 'off' | 'stall',
+
+  /** 用到时才出现的提示：每条看过没有（shared/tips.ts） */
+  getTips: (): Promise<TipsSeen> => ipcRenderer.invoke('tips:get'),
+  /** 记下一条提示看过了（点了「知道了」，或者用过那个功能）。返回最新的全量 */
+  markTipSeen: (id: TipId): Promise<TipsSeen> => ipcRenderer.invoke('tips:seen', id),
+
+  /** 打开 macOS「系统设置 › 隐私与安全性 › 麦克风」。测试环境下不真的打开，只回地址 */
+  openMicSettings: (): Promise<{ url: string; opened: boolean }> =>
+    ipcRenderer.invoke('system:openMicSettings'),
+  /** 系统那一侧给没给过麦克风权限（问的是 macOS 隐私设置，不会弹授权框） */
+  micAccess: (): Promise<MicAccess> => ipcRenderer.invoke('system:micAccess'),
+
+  /**
+   * 嵌入播放器报 101 / 150（不让在这里播）时问主进程：YouTube 的 iframe 里画的是
+   * "要求登录确认不是机器人"（`sign-in`）、"作者禁止嵌入"（`blocked`），还是看不出来（`unknown`）。
+   * 主进程会稍等重看几次，最多一秒半左右才回（见 electron/main/services/youtube-embed.ts）。
+   */
+  diagnoseYouTubeEmbed: (): Promise<EmbedDiagnosis> => ipcRenderer.invoke('youtube:diagnose-embed'),
+  /** 「登录 YouTube」：开登录窗口；已经开着就拿到前面（`opened: false`） */
+  openYouTubeLogin: (): Promise<{ opened: boolean }> => ipcRenderer.invoke('youtube:open-login'),
+  /**
+   * 登录窗口关了（登录完自动关的，或者用户自己关的）。播放页据此重新加载视频。
+   * 和别的推送一样**返回退订函数**。
+   */
+  onYouTubeLoginClosed: (fn: () => void): (() => void) => {
+    const handler = () => fn()
+    ipcRenderer.on('youtube:login-closed', handler)
+    return () => ipcRenderer.removeListener('youtube:login-closed', handler)
+  },
+
+  /**
+   * 菜单栏点了「设置…」（⌘,）或「重新看一遍上手引导」。主进程推过来，响不响应由界面判断。
+   * 和别的推送一样**返回退订函数**（StrictMode 双挂载会留下旧监听，一次点击被处理两遍）。
+   */
+  onMenuCommand: (fn: (cmd: MenuCommand) => void): (() => void) => {
+    const handler = (_e: unknown, cmd: unknown) => {
+      if (isMenuCommand(cmd)) fn(cmd)
+    }
+    ipcRenderer.on('menu:command', handler)
+    return () => ipcRenderer.removeListener('menu:command', handler)
+  },
 }
 
 contextBridge.exposeInMainWorld('api', api)

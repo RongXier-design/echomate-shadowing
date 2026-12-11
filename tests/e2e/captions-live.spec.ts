@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { expect, readDb, shoot, test } from './fixtures'
+import { expect, readDb, shoot, test, fillUrl } from './fixtures'
 
 /**
  * @live —— 真实 yt-dlp 抓字幕。默认 verify 不跑，用 npm run e2e:live。
@@ -17,7 +17,7 @@ const AUTO_ONLY = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 const MANUAL = 'https://www.youtube.com/watch?v=8S0FDjFBj8o'
 
 test('@live 真实抓到自动字幕并入库', async ({ window, userDataDir }) => {
-  await window.getByTestId('url-input').fill(AUTO_ONLY)
+  await fillUrl(window, AUTO_ONLY)
   await window.getByTestId('load-button').click()
 
   await window
@@ -29,7 +29,7 @@ test('@live 真实抓到自动字幕并入库', async ({ window, userDataDir }) 
   expect(sentences).toBeGreaterThan(50)
 
   await expect(window.getByTestId('caption-source')).toHaveText('自动字幕 (ASR)')
-  await expect(window.getByTestId('word-timings')).toHaveText('含词级时间')
+  await expect(window.getByTestId('word-timings')).toHaveText('每个词一个时间')
 
   // 真的抓到了这段演讲的内容
   await expect(window.getByTestId('transcript-body')).toContainText(/thank you|honored|stanford/i)
@@ -59,14 +59,14 @@ test('@live 真实抓到自动字幕并入库', async ({ window, userDataDir }) 
   // 再点一次应该走本地库，秒回
   await window.getByTestId('load-button').click()
   await expect(
-    window.getByTestId('from-cache'),
+    window.getByTestId('transcript'),
     '第二次加载没有走本地库：上面已确认数据在库里，所以问题在查缓存那一侧',
-  ).toBeVisible({ timeout: 10_000 })
+  ).toHaveAttribute('data-cached', 'true', { timeout: 10_000 })
   expect(await window.getByTestId('sentence').count()).toBe(sentences)
 })
 
 test('@live 有人工字幕时优先用人工字幕', async ({ window }) => {
-  await window.getByTestId('url-input').fill(MANUAL)
+  await fillUrl(window, MANUAL)
   await window.getByTestId('load-button').click()
 
   await window
@@ -76,7 +76,7 @@ test('@live 有人工字幕时优先用人工字幕', async ({ window }) => {
   await expect(window.getByTestId('caption-source')).toHaveText('人工字幕')
   // 实测：人工字幕只有整句时间。这条断言就是用来盯住这个事实的——
   // 哪天 YouTube 给人工字幕也加上词级时间，它会红，那是好消息。
-  await expect(window.getByTestId('word-timings')).toHaveText('仅整句时间')
+  await expect(window.getByTestId('word-timings')).toHaveText('每行一个时间')
   // 实测：128 条人工字幕断成 40 句
   expect(await window.getByTestId('sentence').count()).toBeGreaterThan(20)
 })

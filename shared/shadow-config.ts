@@ -25,10 +25,6 @@ export const SHADOW_LIMITS = {
   pauseMs: { min: 150, max: 2000, step: 50 },
 } as const satisfies Record<keyof ShadowConfig, { min: number; max: number; step: number }>
 
-export const SHADOW_LABEL = {
-  pauseMs: '断句停顿',
-} as const satisfies Record<keyof ShadowConfig, string>
-
 function clamp(raw: unknown, field: keyof ShadowConfig): number {
   // ⚠️ 不能直接 Number(raw)：Number(null) 和 Number('') 都是 **0**，而 0 是有限数，
   // 于是"这个键根本没存过"会被当成"用户填了 0"，钳到下限。

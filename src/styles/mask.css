@@ -1,0 +1,111 @@
+/*
+  「遮盖选项」浮层（设计稿 PopMask）。
+
+  后加载，覆盖 play.css / index.css 里同名的规则：浮层的边距、每组的排法、
+  分段选择的尺寸、开关那一行、字幕信息的三行。颜色和圆角都走变量。
+*/
+
+.ep-options {
+  /* 设计稿里浮层是一个 380px 的窄面板，贴着「遮盖选项」那一行的左边；栏更窄时跟着栏走 */
+  right: auto;
+  width: min(380px, 100%);
+  box-sizing: border-box;
+  align-items: stretch;
+  gap: 14px;
+  padding: 18px;
+}
+
+/* 两组分段选择：上下排，每组是「小标题 / 分段选择 / 一行说明」 */
+.ep-options .mask-bar {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 14px;
+}
+
+.mask-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ep-options .mask-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text);
+}
+
+.ep-options .seg {
+  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  background: none;
+}
+
+.ep-options .seg-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 2px;
+  color: var(--primary-hover);
+  font-size: 13px;
+}
+
+.ep-options .seg-btn:hover:not(.on) {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.ep-options .seg-btn.on {
+  background: var(--text);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+.ep-options .seg-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.mask-hint,
+.ep-options .ep-options-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* 「跟随播放」：标题在左，开关在右，上面一条分隔线 */
+.ep-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.ep-options-row-title {
+  font-weight: 600;
+}
+
+/* 字幕信息：键在左（灰），值靠右 */
+.ep-options .info-rows {
+  gap: 4px 16px;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+/* 自动字幕时多出来的「补标点」：入口 + 一行说明 */
+.ep-options-punct {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}

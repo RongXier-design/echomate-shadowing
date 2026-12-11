@@ -25,34 +25,6 @@ export function nextUnitIndex(units: ShadowUnit[], index: number): number {
 }
 
 /**
- * 播放位置从 `fromMs` 走到 `toMs` 这段里，**播完**了哪几句（v2-M2 §4B.3）。
- *
- * 「边听边揭」在普通播放下靠它判断该揭开谁：跟读模式关着时没有 `shadowIndex`
- * 可用（恒为 -1），只能看播放头越过了哪些句末。
- *
- * 左开右闭 `(fromMs, toMs]`：`endMs` 恰好等于 `toMs` 算播完了，
- * 等于 `fromMs` 的上一跳已经算过，不能再算一次。
- *
- * ⚠️ **调用方必须先确认这一段是"连续播过去的"**。拖进度条跳过的区间同样满足
- * 这个区间条件，但那些句子用户根本没听过——§4B.3 要求"往后跳过的仍然遮着"。
- * 连续性由播放器那边的 `lastTickMs` 负责（见 store/player.ts），不在这里判，
- * 因为这个函数看不到"中间发生过一次跳转"。
- *
- * `toMs` 允许传 `Infinity`：视频播到底时，最后一句的 `endMs` 可能**不小于**视频总长，
- * 永远等不到"播放位置超过它"的那一跳（真实字幕里很常见）。那时右边界放开，
- * 把剩下的都算播完。
- */
-export function unitsEndedBetween(units: ShadowUnit[], fromMs: number, toMs: number): number[] {
-  if (!(toMs > fromMs)) return []
-  const out: number[] = []
-  for (let i = 0; i < units.length; i++) {
-    const end = units[i].endMs
-    if (end > fromMs && end <= toMs) out.push(i)
-  }
-  return out
-}
-
-/**
  * 非语音标记：`[Music]` `(Applause)` `♪…♪` `>>`。
  * 和断句前那道剔除（segmenter.ts 的 stripNonSpeech）是同一类东西，
  * 这里做的是**兜底**，形状比那边宽松：只要整句除掉标记后没剩下字母数字，就算没有话。
@@ -65,8 +37,8 @@ const NON_SPEECH = /[[(][^\])]*[\])]|♪[^♪]*♪|♪+|>>/g
  * 正常路径上单元里不该有非语音标记——它们在分词前就被剔掉了（v1 TDD §2.2a），
  * 所以这个判断平时恒为 true。留着它是因为"非语音段不等用户开口"是原则，
  * 而原则要有个地方落到代码上：老库里旧算法切的单元、将来新加的字幕来源，
- * 都可能送进来一个只有 `[Music]` 的单元。那时候自动跟读会停在那儿
- * **等一个永远不会来的跟读**，而界面上只表现为"播放器莫名其妙不动了"。
+ * 都可能送进来一个只有 `[Music]` 的单元。那时候播放器会停在那儿
+ * **等一句根本没有话可跟的跟读**，界面上写着「轮到你了」，而刚才只有一段音乐。
  */
 export function isSpeechUnit(unit: ShadowUnit | undefined): boolean {
   if (!unit) return false
@@ -87,8 +59,8 @@ export const BACKCHANNEL_MAX_WORDS = 2
 /**
  * 播到这个单元末尾时，要不要停下来等跟读。
  *
- * 手动跟读和自动跟读**共用这一个判断**——两边各写一套的话，迟早变成
- * "手动会停、自动不停"，而那种不一致用户只会觉得"这应用时灵时不灵"。
+ * 停不停**只有这一个判断**（播放器的句末检查调它）——规则散在各处的话，
+ * 迟早变成"这条路会停、那条路不停"，用户只会觉得"这应用时灵时不灵"。
  *
  * 三条规则，按优先级：
  *
@@ -111,10 +83,10 @@ export function shouldPauseForUnit(unit: ShadowUnit | undefined, userChosen = fa
 }
 
 /**
- * 打开跟读模式时，从当前播放位置决定该跟读哪一句。
+ * 字幕就绪（或者断句重切）时，从当前播放位置决定该跟读哪一句。
  *
  * 位置还在第一句之前（片头音乐等）时落到第 0 句——否则 index 为 -1，
- * 边界判断永远不成立，开了跟读模式却毫无反应。
+ * 边界判断永远不成立，一句都不会停。
  */
 export function initialShadowIndex(units: ShadowUnit[], currentMs: number): number {
   if (units.length === 0) return -1

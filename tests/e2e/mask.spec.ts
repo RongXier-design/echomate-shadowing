@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { difficultyTier, wordDifficulty } from '@shared/word-difficulty'
 import { _electron } from '@playwright/test'
 import { resolve } from 'node:path'
 import {
@@ -7,7 +8,13 @@ import {
   SPEAKER_CHANGE_FIXTURE,
   TAIL_CAPTIONS_FIXTURE,
   TAIL_EARLY_CAPTIONS_FIXTURE,
+  closeTranscriptInfo,
   expect,
+  goHome,
+  loadVideo,
+  openTranscriptInfo,
+  playToEndOf,
+  replaySentence,
   seekTo,
   shoot,
   test,
@@ -26,8 +33,7 @@ const ROOT = resolve(import.meta.dirname, '../..')
 const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 
 async function load(page: Page): Promise<void> {
-  await page.getByTestId('url-input').fill(URL)
-  await page.getByTestId('load-button').click()
+  await loadVideo(page, URL)
   await expect(page.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 }
 
@@ -44,7 +50,7 @@ interface WordState {
  */
 async function wordStatesOf(page: Page, index = 0): Promise<WordState[]> {
   return page
-    .getByTestId('sentence')
+    .getByTestId('sentence-text')
     .nth(index)
     .evaluate((el) => {
       const WORD = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu
@@ -86,7 +92,7 @@ function tokens(text: string): string[] {
 async function selectWord(page: Page, pick: 'masked' | 'plain', index = 0): Promise<string> {
   return page.evaluate(
     ({ pick, index }) => {
-      const el = document.querySelectorAll('[data-testid="sentence"]')[index]
+      const el = document.querySelectorAll('[data-testid="sentence-text"]')[index]
       const sel = window.getSelection()!
       const range = document.createRange()
 
@@ -114,16 +120,32 @@ async function selectWord(page: Page, pick: 'masked' | 'plain', index = 0): Prom
   )
 }
 
-test('默认不遮盖：全文完整显示，比例按钮置灰', async ({ window }) => {
+test('默认不遮盖：全文完整显示；比例照样能选，但选了也不遮', async ({ window }) => {
   await load(window)
 
-  await expect(window.locator('[data-testid="mask-bar"][data-mode="none"]')).toBeVisible()
+  await expect(window.locator('[data-testid="transcript"][data-mask-mode="none"]')).toBeVisible()
+  await openTranscriptInfo(window)
   await expect(window.getByTestId('mask-mode-none')).toHaveAttribute('data-on', 'true')
+  await expect(window.getByTestId('mask-mode-none')).toHaveAttribute('aria-pressed', 'true')
   await expect(window.getByTestId('masked-word')).toHaveCount(0)
 
-  // 不遮盖时比例不起作用（§4B.1）
-  await expect(window.getByTestId('mask-ratio-50')).toBeDisabled()
-  await expect(window.getByTestId('mask-ratio-100')).toBeDisabled()
+  // 设计稿 PopMask：两组互不置灰。不遮盖时先把比例挑好，是"先选遮多少、再按 M 打开"的顺序
+  await expect(window.getByTestId('mask-ratio-50')).toBeEnabled()
+  await expect(window.getByTestId('mask-ratio-100')).toBeEnabled()
+  await window.getByTestId('mask-ratio-50').click()
+  await expect(window.getByTestId('mask-ratio-50')).toHaveAttribute('aria-pressed', 'true')
+  await closeTranscriptInfo(window)
+
+  // 比例记下了，模式没被它带着变：还是一个词都不遮
+  await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-ratio', '50')
+  await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-mode', 'none')
+  await expect(window.getByTestId('masked-word')).toHaveCount(0)
+
+  // 按 M 打开：用的就是刚才挑的那一半
+  await window.keyboard.press('m')
+  await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-mode', 'all')
+  const words = await wordsOf(window)
+  expect(await maskedWordsOf(window)).toHaveLength(Math.round(words.length / 2))
 })
 
 /**
@@ -133,27 +155,36 @@ test('默认不遮盖：全文完整显示，比例按钮置灰', async ({ windo
  * 「始终遮盖」不叫「全部遮盖」：模式管的是**揭不揭开**，比例管的是
  * **遮多少**，叫「全部」容易被读成"和 100% 是一回事"。
  */
-test('三种模式的名字和说明就是用户看到的那几个字', async ({ window }) => {
+test('三种模式、两档比例的名字和说明就是用户看到的那几个字', async ({ window }) => {
   await load(window)
 
+  await openTranscriptInfo(window)
   await expect(window.getByTestId('mask-mode-none')).toHaveText('不遮盖')
   await expect(window.getByTestId('mask-mode-all')).toHaveText('始终遮盖')
   await expect(window.getByTestId('mask-mode-reveal')).toHaveText('边听边揭')
+  await expect(window.getByTestId('mask-mode-hint')).toHaveText('边听边揭：这一句读完才露出文字。')
 
-  await expect(window.getByTestId('mask-mode-all')).toHaveAttribute(
-    'title',
-    '遮住的词一直不揭开，想看答案就切回「不遮盖」',
+  // 比例不写百分比（设计稿 PopMask）
+  await expect(window.getByTestId('mask-ratio-50')).toHaveText('一半')
+  await expect(window.getByTestId('mask-ratio-100')).toHaveText('全部')
+  // 「一半」遮的是哪一半、会不会变——这一行是用户唯一能看到的说明
+  await expect(window.getByTestId('mask-ratio-hint')).toHaveText(
+    '优先遮不常见的词。同一个视频里被遮的词是固定的。',
   )
 
-  // 设置值没跟着文案变（库里存的还是 'all'）
+  // 设置值没跟着文案变（库里存的还是 'all' 和 50）
   await window.getByTestId('mask-mode-all').click()
+  await window.getByTestId('mask-ratio-50').click()
+  await closeTranscriptInfo(window)
   const saved = await window.evaluate(() => globalThis.window.api.getShadowConfig())
-  expect(saved.mask.mode).toBe('all')
+  expect(saved.mask).toEqual({ mode: 'all', ratio: 50 })
 })
 
-test('始终遮盖 100%：每个词都盖住，而且用户真的看不到那几个字', async ({ window }) => {
+test('始终遮盖 100%：每个词都盖住，而且用户真的看不到那几个字', { tag: '@smoke' }, async ({ window }) => {
   await load(window)
+  await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-all').click()
+  await closeTranscriptInfo(window)
 
   const sentence = window.getByTestId('sentence').first()
   const blocks = sentence.getByTestId('masked-word')
@@ -192,8 +223,10 @@ test('始终遮盖 100%：每个词都盖住，而且用户真的看不到那几
 
 test('50% 时每句恰好遮 round(词数/2) 个，标点照常露出来', async ({ window }) => {
   await load(window)
+  await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-all').click()
   await window.getByTestId('mask-ratio-50').click()
+  await closeTranscriptInfo(window)
 
   for (let i = 0; i < 5; i++) {
     const words = await wordsOf(window, i)
@@ -206,8 +239,10 @@ test('50% 时每句恰好遮 round(词数/2) 个，标点照常露出来', async
 
 test('被遮的字不能通过选中复制看到', async ({ window }) => {
   await load(window)
+  await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-all').click()
   await window.getByTestId('mask-ratio-50').click()
+  await closeTranscriptInfo(window)
 
   const states = await wordStatesOf(window, 0)
   expect(states.some((w) => w.masked)).toBe(true)
@@ -246,7 +281,7 @@ test('被遮的字不能通过选中复制看到', async ({ window }) => {
  */
 async function selectWholeSentence(page: Page, index = 0): Promise<string> {
   return page.evaluate((index) => {
-    const el = document.querySelectorAll('[data-testid="sentence"]')[index]
+    const el = document.querySelectorAll('[data-testid="sentence-text"]')[index]
     const range = document.createRange()
     range.selectNodeContents(el)
     const sel = globalThis.window.getSelection()!
@@ -257,38 +292,121 @@ async function selectWholeSentence(page: Page, index = 0): Promise<string> {
   }, index)
 }
 
-test('选区包含被遮的词时不出查词按钮，同句没被遮的词照常能查', async ({ window }) => {
+/**
+ * 第 index 句里第一个被遮的词（色块）/ 第一个没被遮的词在屏幕上的矩形。
+ * 给真的鼠标操作用：v2.2 起查词是单击 / 拖选，不再经过浏览器的选区。
+ */
+async function wordBox(
+  page: Page,
+  pick: 'masked' | 'plain',
+  index = 0,
+): Promise<{ left: number; right: number; y: number; text: string }> {
+  return page
+    .getByTestId('sentence-text')
+    .nth(index)
+    .evaluate((el, pick) => {
+      const range = document.createRange()
+      let text = ''
+      if (pick === 'masked') {
+        const mask = el.querySelector('.mask')
+        if (!mask) throw new Error('这一句里没有被遮的词')
+        range.selectNodeContents(mask)
+        text = mask.textContent ?? ''
+      } else {
+        const node = [...el.childNodes].find(
+          (n) => n.nodeType === Node.TEXT_NODE && /[\p{L}\p{N}]{2,}/u.test(n.textContent ?? ''),
+        )
+        if (!node) throw new Error('这一句里没有没被遮的词')
+        const m = /[\p{L}\p{N}]{2,}(?:['’\-][\p{L}\p{N}]+)*/u.exec(node.textContent ?? '')!
+        range.setStart(node, m.index)
+        range.setEnd(node, m.index + m[0].length)
+        text = m[0]
+      }
+      const r = range.getClientRects()[0]
+      return { left: r.left, right: r.right, y: r.top + r.height / 2, text }
+    }, pick)
+}
+
+test('选区包含被遮的词时不查，同句没被遮的词照常能查', async ({ window }) => {
   await load(window)
+  await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-all').click()
   await window.getByTestId('mask-ratio-50').click()
+  await closeTranscriptInfo(window)
 
   const states = await wordStatesOf(window, 0)
   expect(states.some((w) => w.masked)).toBe(true)
   expect(states.some((w) => !w.masked)).toBe(true)
 
-  const trigger = window.getByTestId('lookup-trigger')
+  const card = window.getByTestId('lookup-card')
+  const close = async () => {
+    await window.getByTestId('lookup-close').click()
+    await expect(card).toHaveCount(0)
+  }
 
-  // 先让按钮真的出现一次：否则"没出现"可能只是因为选区根本没建起来
+  // 先让卡片真的出现一次：否则"没出现"可能只是因为选区根本没建起来
   await selectWord(window, 'plain')
-  await expect(trigger).toBeVisible()
+  await expect(card).toBeVisible()
+  await close()
 
   /**
    * **跨过色块的选区**：选区文本非空（能读到那几个没被遮的词），
-   * 但里面盖着答案 —— 按钮必须消失。
+   * 但里面盖着答案 —— 不查。
    */
   const spanning = await selectWholeSentence(window, 0)
   expect(spanning.trim().length, '整句选区是空的，这条用例什么都没验到').toBeGreaterThan(0)
-  await expect(trigger).toHaveCount(0)
+  await window.waitForTimeout(300)
+  await expect(card).toHaveCount(0)
 
-  // 只选一个色块同样不出按钮（这条走的是"选区文本为空"那条路）
-  await selectWord(window, 'plain')
-  await expect(trigger).toBeVisible()
+  // 只选一个色块同样不查（这条走的是"选区文本为空"那条路）
   await selectWord(window, 'masked')
-  await expect(trigger).toHaveCount(0)
+  await window.waitForTimeout(300)
+  await expect(card).toHaveCount(0)
 
   // 回到没被遮的词，又能查了
   await selectWord(window, 'plain')
-  await expect(trigger).toBeVisible()
+  await expect(card).toBeVisible()
+})
+
+/**
+ * 同一条规矩，用**真的鼠标**再验一遍（v2.2：查词是单击 / 拖选，选区由应用自己算）。
+ * 遮盖状态下被遮的词是"幽灵文字"——看不见但占着位置，算词的下标时不能把它漏掉或算错。
+ */
+test('真的用鼠标：点色块不查，拖过色块不查，点没被遮的词查到的就是那个词', async ({ window }) => {
+  await load(window)
+  await openTranscriptInfo(window)
+  await window.getByTestId('mask-mode-all').click()
+  await window.getByTestId('mask-ratio-50').click()
+  await closeTranscriptInfo(window)
+
+  const card = window.getByTestId('lookup-card')
+  const masked = await wordBox(window, 'masked')
+  const plain = await wordBox(window, 'plain')
+  const mid = (r: { left: number; right: number }) => (r.left + r.right) / 2
+
+  // 点色块：不查，也不把它标成蓝底
+  await window.mouse.click(mid(masked), masked.y)
+  await window.waitForTimeout(300)
+  await expect(card).toHaveCount(0)
+  await expect(window.getByTestId('lookup-hit')).toHaveCount(0)
+
+  // 从没被遮的词拖到色块上：选区里盖着答案，不查
+  await window.mouse.move(mid(plain), plain.y)
+  await window.mouse.down()
+  await window.mouse.move(mid(masked), masked.y, { steps: 6 })
+  await window.mouse.up()
+  await window.waitForTimeout(300)
+  await expect(card).toHaveCount(0)
+  // 被遮的词仍然看不见
+  await expectMasked(window, 0)
+
+  // 点没被遮的词：查到的正是它（前面有几个被遮的词都不影响下标）
+  await window.mouse.click(mid(plain), plain.y)
+  await expect(card).toBeVisible()
+  await expect(window.getByTestId('lookup-term')).toHaveText(plain.text)
+  await expect(window.getByTestId('lookup-hit')).toHaveText(plain.text)
+  // 标出被查的词不改这一句的原文，被遮的词也还遮着
+  await expectMasked(window, 0)
 })
 
 test('不遮盖时整句照常能查（遮盖的判断没有误伤 v1 行为）', async ({ window }) => {
@@ -296,50 +414,39 @@ test('不遮盖时整句照常能查（遮盖的判断没有误伤 v1 行为）'
   await expect(window.getByTestId('masked-word')).toHaveCount(0)
 
   await selectWholeSentence(window, 0)
-  await expect(window.getByTestId('lookup-trigger')).toBeVisible()
+  await expect(window.getByTestId('lookup-card')).toBeVisible()
 })
 
-test('遮盖开着时查一个没被遮的词，卡片里的「原句」也盖住同句被遮的词', async ({ window }) => {
+/**
+ * 遮盖开着时查词，答案不能从查词卡片里漏出去。
+ *
+ * v2.1 卡片上有一行「原句」，要专门把同句里被遮的词再盖一遍。
+ * v2.2 卡片紧贴在那一句下面，「原句」那一行整个去掉了——这个口子在结构上就没有了。
+ * 这里钉住的是：卡片上没有那一行，上面那一句也还遮着。
+ */
+test('遮盖开着时查一个没被遮的词：卡片里不重复原句，那一句还遮着', async ({ window }) => {
   await load(window)
+  await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-all').click()
   await window.getByTestId('mask-ratio-50').click()
+  await closeTranscriptInfo(window)
 
   const masked = await maskedWordsOf(window, 0)
   expect(masked.length).toBeGreaterThan(0)
 
-  await selectWord(window, 'plain')
-  await window.getByTestId('lookup-trigger').click()
-  await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+  const plain = await wordBox(window, 'plain')
+  await window.mouse.click((plain.left + plain.right) / 2, plain.y)
+  const card = window.getByTestId('lookup-card')
+  await expect(card).toHaveAttribute('data-status', 'ready')
+  await expect(window.getByTestId('lookup-term')).toHaveText(plain.text)
 
-  const context = window.getByTestId('lookup-context')
-  await expect(context).toBeVisible()
+  // 卡片里没有「原句」，也没有任何一块遮盖（没有东西需要遮）
+  await expect(window.getByTestId('lookup-context')).toHaveCount(0)
+  expect(await card.evaluate((el) => el.querySelectorAll('.mask, .mask-ghost').length)).toBe(0)
 
-  // 原句里那几个词同样是盖住的：ghost 隐藏、色块可见
-  const inCard = await context.evaluate((el) =>
-    [...el.querySelectorAll('.mask-ghost')].map((g) => ({
-      text: g.textContent ?? '',
-      visibility: getComputedStyle(g).visibility,
-    })),
-  )
-  expect(inCard.length).toBeGreaterThan(0)
-  expect(inCard.map((g) => g.text).sort()).toEqual([...masked].sort())
-  for (const g of inCard) expect(g.visibility).toBe('hidden')
-
-  // 用户能从卡片上"读"到的文字（去掉藏起来的 ghost）里，被遮的词一个都没有。
-  // 按词元比，不按子串——可见的 This 里有 is，子串匹配会误报
-  const visibleText = await context.evaluate((el) => {
-    const clone = el.cloneNode(true) as HTMLElement
-    clone.querySelectorAll('.mask-ghost').forEach((g) => g.remove())
-    return clone.textContent ?? ''
-  })
-  const visibleTokens = tokens(visibleText)
-  const states = await wordStatesOf(window, 0)
-  for (const w of states.filter((x) => x.masked)) {
-    // 这个词在句子里被遮了几次，可见文字里就该少几次
-    const maskedTimes = states.filter((x) => x.masked && x.text === w.text).length
-    const totalTimes = states.filter((x) => x.text === w.text).length
-    expect(visibleTokens.filter((t) => t === w.text)).toHaveLength(totalTimes - maskedTimes)
-  }
+  // 卡片正上方就是那一句：被遮的还是那几个词，一个都没因为查词露出来
+  expect(await maskedWordsOf(window, 0)).toEqual(masked)
+  await expectMasked(window, 0)
 })
 
 /**
@@ -351,12 +458,16 @@ test('遮盖开着时查一个没被遮的词，卡片里的「原句」也盖�
 test('刚切到边听边揭时整篇都遮着，和始终遮盖的起点一样', async ({ window }) => {
   await load(window)
 
+  await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-all').click()
+  await closeTranscriptInfo(window)
   const underAll = await maskedWordsOf(window)
   expect(underAll.length).toBeGreaterThan(0)
 
+  await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-reveal').click()
-  await expect(window.locator('[data-testid="mask-bar"][data-mode="reveal"]')).toBeVisible()
+  await closeTranscriptInfo(window)
+  await expect(window.locator('[data-testid="transcript"][data-mask-mode="reveal"]')).toBeVisible()
 
   // 整篇仍然遮着（个数相同；位置因为重新洗牌可能不同，所以只比个数）
   const underReveal = await maskedWordsOf(window)
@@ -378,23 +489,34 @@ test.describe('切换设置不动滚动位置和播放位置', () => {
 
     // 跟随播放会在当前句变化时自动滚，先关掉——这条用例要验的是
     // "切遮盖不会滚"，不是和自动滚动打架
+    await openTranscriptInfo(window)
     await window.getByTestId('follow-toggle').click()
-    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-follow', 'false')
+    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-on', 'false')
+    await closeTranscriptInfo(window)
 
-    // 播放位置挪到中间再暂停（暂停后假播放器的时钟就停住了，可以精确比对）
-    await window.getByTestId('seek').fill('60000')
-    await window.getByTestId('play-toggle').click()
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'true')
-    await window.getByTestId('play-toggle').click()
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
+    // 播到中间某一句的句末停下（停住之后假播放器的时钟不走了，可以精确比对）
+    await playToEndOf(window, 12)
 
     const body = window.getByTestId('transcript-body')
     await body.evaluate((el) => el.scrollTo({ top: 400 }))
 
     const snapshot = async () => ({
       scrollTop: await body.evaluate((el) => el.scrollTop),
-      currentMs: Number(await window.getByTestId('controls').getAttribute('data-current-ms')),
+      currentMs: Number(await window.getByTestId('shadow-bar').getAttribute('data-current-ms')),
     })
+
+    /*
+      停下的那一跳写回的位置是"发暂停指令之前读到的"，播放器真正停住的位置会晚几毫秒，
+      下一跳（200ms 后）才写回来。机器忙时快照正好落在这两跳之间，差 1ms。
+      所以先等位置在一整个轮询周期里不再变，再拿它当基准。
+    */
+    await expect
+      .poll(async () => {
+        const a = (await snapshot()).currentMs
+        await window.waitForTimeout(300)
+        return (await snapshot()).currentMs === a
+      })
+      .toBe(true)
 
     const before = await snapshot()
     expect(before.scrollTop).toBeGreaterThan(0)
@@ -407,9 +529,12 @@ test.describe('切换设置不动滚动位置和播放位置', () => {
       'mask-mode-reveal',
       'mask-mode-none',
     ]) {
-      await window.getByTestId(id).click()
+      await openTranscriptInfo(window)
+      const btn = window.getByTestId(id)
+      await btn.click()
       // 等这一次切换真的落到界面上，再量（不然可能量在它生效之前）
-      await expect(window.getByTestId('mask-bar')).toBeVisible()
+      await expect(btn).toHaveAttribute('data-on', 'true')
+      await closeTranscriptInfo(window)
       expect(await snapshot(), `点了 ${id} 之后`).toEqual(before)
     }
   })
@@ -435,7 +560,9 @@ test('遮上和揭开，句子的行数与高度完全一致，宽度几乎不�
       })
 
   const plain = await box()
+  await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-all').click()
+  await closeTranscriptInfo(window)
   await expect(window.getByTestId('masked-word').first()).toBeVisible()
   const masked = await box()
 
@@ -444,49 +571,127 @@ test('遮上和揭开，句子的行数与高度完全一致，宽度几乎不�
   expect(Math.abs(masked.width - plain.width)).toBeLessThan(2)
 })
 
-test('每次选择都重新洗牌；同一次选择内重播、重渲染都不变', async ({ window }) => {
-  await load(window)
-  await window.getByTestId('mask-mode-all').click()
-  await window.getByTestId('mask-ratio-50').click()
+/**
+ * 用户的原话（v2.2）：「点击字幕遮盖会一直变换遮盖的词，我希望永远遮盖的是相同的词，
+ * 也就是难度较高的」。以前每次选择都换一个随机种子；现在遮哪几个词只看视频、句号和比例。
+ */
 
-  const pattern = async () => (await maskedWordsOf(window, 0)).join('|')
-  const first = await pattern()
+/** 前几句各自被遮的词，拼成一个串——整篇的"指纹" */
+async function maskPattern(page: Page, sentences = 6): Promise<string> {
+  const rows: string[] = []
+  for (let i = 0; i < sentences; i++) rows.push((await maskedWordsOf(page, i)).join('|'))
+  return rows.join(' / ')
+}
 
-  // 同一次选择内：重播、点句子回切、切 tab 回来——都不许变
-  await window.getByTestId('play-toggle').click()
+async function openHalf(page: Page): Promise<void> {
+  await load(page)
+  await openTranscriptInfo(page)
+  await page.getByTestId('mask-mode-all').click()
+  await page.getByTestId('mask-ratio-50').click()
+  await closeTranscriptInfo(page)
+  await expect(page.getByTestId('masked-word').first()).toBeVisible()
+}
+
+test('被遮的词是固定的：重播、换页、反复开关、切模式、切比例再切回来都不变', async ({ window }) => {
+  await openHalf(window)
+  const first = await maskPattern(window)
+  expect(first).toMatch(/\p{L}/u)
+
+  // 播放、句尾重播换句、切 tab 回来
+  await window.getByTestId('shadow-continue').click()
   await window.waitForTimeout(300)
-  expect(await pattern()).toBe(first)
-
-  await window.getByTestId('sentence').nth(2).click()
-  expect(await pattern()).toBe(first)
-
+  expect(await maskPattern(window)).toBe(first)
+  await replaySentence(window, 2)
+  expect(await maskPattern(window)).toBe(first)
   await window.getByTestId('tab-vocab').click()
   await window.getByTestId('tab-play').click()
-  expect(await pattern()).toBe(first)
+  expect(await maskPattern(window)).toBe(first)
 
-  // 再选一次 50%（同一个值）——§4B.2 说的是"每次**选择**都重新随机"
-  const after: string[] = []
+  // 按 M 关了再开，连着五次——这正是用户报的那个动作
   for (let i = 0; i < 5; i++) {
-    await window.getByTestId('mask-ratio-50').click()
-    after.push(await pattern())
+    await window.keyboard.press('m')
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-mode', 'none')
+    await expect(window.getByTestId('masked-word')).toHaveCount(0)
+    await window.keyboard.press('m')
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-mode', 'all')
+    expect(await maskPattern(window), `第 ${i + 1} 次按 M 重新打开`).toBe(first)
   }
-  expect(after.some((p) => p !== first), '连选五次 50%，挖的洞一次都没变过').toBe(true)
+
+  // 在浮层里点：再点一次「一半」、切到「不遮盖」再回来、换成「边听边揭」
+  for (const ids of [
+    ['mask-ratio-50'],
+    ['mask-mode-none', 'mask-mode-all'],
+    ['mask-mode-reveal'],
+    ['mask-ratio-100', 'mask-ratio-50'],
+  ]) {
+    await openTranscriptInfo(window)
+    for (const id of ids) {
+      await window.getByTestId(id).click()
+      await expect(window.getByTestId(id)).toHaveAttribute('data-on', 'true')
+    }
+    await closeTranscriptInfo(window)
+    expect(await maskPattern(window), `点了 ${ids.join(' → ')} 之后`).toBe(first)
+  }
 })
 
-test('重新打开视频重新洗牌', async ({ window }) => {
-  await load(window)
-  await window.getByTestId('mask-mode-all').click()
-  await window.getByTestId('mask-ratio-50').click()
+test('重新打开同一个视频，被遮的还是同一批词', async ({ window }) => {
+  await openHalf(window)
+  const first = await maskPattern(window)
 
-  const pattern = async () => (await maskedWordsOf(window, 0)).join('|')
-  const first = await pattern()
-
-  const after: string[] = []
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 3; i++) {
     await load(window)
-    after.push(await pattern())
+    await expect(window.getByTestId('masked-word').first()).toBeVisible()
+    expect(await maskPattern(window), `第 ${i + 1} 次重开`).toBe(first)
   }
-  expect(after.some((p) => p !== first), '重开五次视频，挖的洞一次都没变过').toBe(true)
+})
+
+/**
+ * 难词优先。规则本身（档位、长度）由单测钉着；这里验的是**界面上真的按它遮了**：
+ * 每一句里，被遮的词没有一个比露着的词更容易。
+ */
+test('一半：每句遮的是更难的那些词，功能词留到最后', async ({ window }) => {
+  await openHalf(window)
+
+  let functionShown = 0
+  let contentMasked = 0
+  for (let i = 0; i < 8; i++) {
+    const states = await wordStatesOf(window, i)
+    const masked = states.filter((w) => w.masked)
+    const shown = states.filter((w) => !w.masked)
+    if (masked.length === 0 || shown.length === 0) continue
+
+    const easiestMasked = Math.min(...masked.map((w) => wordDifficulty(w.text)))
+    const hardestShown = Math.max(...shown.map((w) => wordDifficulty(w.text)))
+    expect(
+      easiestMasked,
+      `第 ${i} 句：遮了 ${masked.map((w) => w.text).join(' ')}，露着 ${shown.map((w) => w.text).join(' ')}`,
+    ).toBeGreaterThanOrEqual(hardestShown)
+
+    functionShown += shown.filter((w) => difficultyTier(w.text) === 0).length
+    contentMasked += masked.filter((w) => difficultyTier(w.text) > 0).length
+  }
+  // 不是空跑：这几句里确实有露着的功能词，也确实有被遮的实词
+  expect(functionShown).toBeGreaterThan(0)
+  expect(contentMasked).toBeGreaterThan(0)
+
+  await shoot(window, 'mask-half-hard-words')
+})
+
+test('比例调大时原来被遮的词仍然被遮', async ({ window }) => {
+  await openHalf(window)
+  const half: string[][] = []
+  for (let i = 0; i < 6; i++) {
+    half.push((await wordStatesOf(window, i)).map((w, k) => (w.masked ? `${k}:${w.text}` : '')).filter(Boolean))
+  }
+
+  await openTranscriptInfo(window)
+  await window.getByTestId('mask-ratio-100').click()
+  await closeTranscriptInfo(window)
+
+  for (let i = 0; i < 6; i++) {
+    const all = (await wordStatesOf(window, i)).map((w, k) => (w.masked ? `${k}:${w.text}` : ''))
+    for (const w of half[i]) expect(all, `第 ${i} 句`).toContain(w)
+  }
 })
 
 test('遮盖不改 unit.text：被遮的句子仍然按完整文本参与断句与定位', async ({ window }) => {
@@ -496,7 +701,9 @@ test('遮盖不改 unit.text：被遮的句子仍然按完整文本参与断句�
     window.getByTestId('sentence').evaluateAll((els) => els.map((e) => e.textContent ?? ''))
   const before = await textsOf()
 
+  await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-all').click()
+  await closeTranscriptInfo(window)
   await expect(window.getByTestId('masked-word').first()).toBeVisible()
 
   // textContent 把 ghost 里的字也算进来，所以它就是 unit.text——一个字都不该变
@@ -508,11 +715,15 @@ test('遮盖不改 unit.text：被遮的句子仍然按完整文本参与断句�
   )
 })
 
-test('模式和比例记得住，重开应用还在（种子不存）', async ({ window, userDataDir }) => {
+test('模式和比例记得住，重开应用还在，被遮的也还是同一批词', async ({ window, userDataDir }) => {
   await load(window)
+  await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-reveal').click()
   await window.getByTestId('mask-ratio-50').click()
-  await expect(window.locator('[data-testid="mask-bar"][data-mode="reveal"][data-ratio="50"]')).toBeVisible()
+  await closeTranscriptInfo(window)
+  await expect(window.locator('[data-testid="transcript"][data-mask-mode="reveal"][data-mask-ratio="50"]')).toBeVisible()
+  const before = await maskPattern(window)
+  expect(before).toMatch(/\p{L}/u)
 
   const app2 = await _electron.launch({
     args: [ROOT],
@@ -533,13 +744,16 @@ test('模式和比例记得住，重开应用还在（种子不存）', async ({
   try {
     const w2 = await app2.firstWindow()
     await w2.waitForLoadState('domcontentloaded')
-    // 控件挂在播放页的跟读控制条下面，得先有个视频（和 ShadowControls 一样）
+    // 模式和比例挂在字幕栏上，得先有个视频
     await load(w2)
     await expect(
-      w2.locator('[data-testid="mask-bar"][data-mode="reveal"][data-ratio="50"]'),
+      w2.locator('[data-testid="transcript"][data-mask-mode="reveal"][data-mask-ratio="50"]'),
     ).toBeVisible()
 
-    // 种子不落库：settings 表里只有模式和比例两行
+    // 重启之后挖的洞一个没动：没有哪个"种子"需要存
+    expect(await maskPattern(w2)).toBe(before)
+
+    // settings 表里只有模式和比例两行
     const keys = await w2.evaluate(() => globalThis.window.api.getShadowConfig())
     expect(Object.keys(keys.mask).sort()).toEqual(['mode', 'ratio'])
   } finally {
@@ -548,7 +762,7 @@ test('模式和比例记得住，重开应用还在（种子不存）', async ({
 })
 
 // ---------------------------------------------------------------------------
-// 边听边揭的揭开时机（v2-M2 §4B.3，第 4 步）
+// 边听边揭的揭开时机（v2-M2 §4B.3；v2.2 起只有逐句跟读这一种播法）
 // ---------------------------------------------------------------------------
 
 /**
@@ -592,44 +806,10 @@ async function expectMasked(page: Page, index: number) {
 /** 开到「边听边揭」+ 指定比例 */
 async function openReveal(page: Page, ratio: 50 | 100 = 100): Promise<void> {
   await load(page)
+  await openTranscriptInfo(page)
   await page.getByTestId('mask-mode-reveal').click()
   await page.getByTestId(`mask-ratio-${ratio}`).click()
-}
-
-/**
- * 确保播放器正在播。
- *
- * **不能无脑点 `play-toggle`**：它是个开关，点全文里的句子之后播放器
- * 已经在播了，再点一下反而暂停——这条坑让四条用例一起超时过一次。
- */
-async function ensurePlaying(page: Page): Promise<void> {
-  const toggle = page.getByTestId('play-toggle')
-  if ((await toggle.getAttribute('data-playing')) !== 'true') await toggle.click()
-  await expect(toggle).toHaveAttribute('data-playing', 'true')
-}
-
-/**
- * 把播放头挪到第 index 句快结束的地方并播起来。
- *
- * 真实字幕里一句可能长达十几秒（这份替身的第 1 句就有 17 秒），
- * 从头播等它自己到末尾会把用例拖超时。
- *
- * ⚠️ **落点必须真的在这一句里面**。进度条的 step 是 1000，`seekTo` 会向下
- * 取整——`end - 1200` 算出来 113829、取整成 113000，而这一句从 113159 才开始，
- * 于是落进了**上一句**，跟读停在上一句末尾，用例验的完全是另一回事。
- * M1 踩过同一个坑（§3.8 ⑥ 那条 sticky 用例）。所以这里自己量一遍，
- * 落在外面就当场报错，而不是继续跑出一个看起来合理的结果。
- */
-async function playToEndOf(page: Page, index: number, leadMs = 1200): Promise<void> {
-  const t = await unitTime(page, index)
-  const landed = await seekTo(page, Math.max(t.start + 1000, t.end - leadMs))
-  expect(
-    landed,
-    `落点 ${landed} 不在第 ${index} 句 [${t.start}, ${t.end}) 里——进度条按 1000ms 取整，` +
-      `这一句太短或者 leadMs 太大`,
-  ).toBeGreaterThanOrEqual(t.start)
-  expect(landed).toBeLessThan(t.end)
-  await ensurePlaying(page)
+  await closeTranscriptInfo(page)
 }
 
 /** 第 index 句的起止时间 */
@@ -641,140 +821,26 @@ async function unitTime(page: Page, index: number): Promise<{ start: number; end
   }
 }
 
-test.describe('边听边揭 · 普通播放', () => {
-  test('一句播完就揭开这一句，后面的仍然遮着', async ({ window }) => {
+/** 假播放器的视频总长（src/player/fake.ts 的 FAKE_DURATION_MS） */
+const DURATION_MS = 212_000
+
+/**
+ * 揭开的规则（§4B.3）在 v2.2 之后只剩一句话：**这一句读完了才揭开**。
+ *
+ * "读完了"有两种：停在句末之后按「继续」/ 空格；或者这一句按规则不停
+ * （换人开头的两字附和、非语音），直接播过去了。
+ * 除此之外的一切——重复本句、上一句 / 下一句、句尾的重播——都是**跳**，不揭开。
+ *
+ * v2.1 还有"普通播放下一句播完就揭开"那一组（连同拖进度条跳过的句子仍遮着）：
+ * 字幕就绪后不再有普通播放，那一组随之删掉。
+ */
+test.describe('边听边揭 · 逐句跟读', () => {
+  test('停在句末时仍然遮着，按「继续」才揭开', { tag: '@smoke' }, async ({ window }) => {
     await openReveal(window)
-    await expectMasked(window, 0)
-    await expectMasked(window, 1)
-
-    // 从第 0 句快结束的地方连续播过去
-    await playToEndOf(window, 0)
-
-    await expect
-      .poll(() => visuallyRevealed(window, 0), { timeout: 10_000 })
-      .toBe(true)
-    await expectRevealed(window, 0)
-
-    await window.getByTestId('play-toggle').click() // 暂停，别让它继续往下揭
-    await expectMasked(window, 2)
-  })
-
-
-  /** 边界 2：播到一半按暂停再继续，这一句照常揭开 */
-  test('句子播到一半暂停再继续，照常揭开', async ({ window }) => {
-    await openReveal(window)
-
-    await playToEndOf(window, 0, 2500)
-
-    // 停在这一句中间
-    await window.waitForTimeout(600)
-    await window.getByTestId('play-toggle').click()
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
-    // 停着的时候不该揭开（还没播完）
-    await expectMasked(window, 0)
-
-    // 停一会儿再继续——暂停期间位置不动，不能被当成"跳转"而漏揭
-    await window.waitForTimeout(1200)
-    await window.getByTestId('play-toggle').click()
-
-    await expect.poll(() => visuallyRevealed(window, 0), { timeout: 10_000 }).toBe(true)
-  })
-
-  /**
-   * 边界 1：最后一句一直播到视频结束。
-   *
-   * 最后一句的 `endMs` 可能**不小于**视频总长，永远等不到"播放位置超过它"
-   * 的那一跳——不把右边界放开到 +∞ 的话，这一句永远揭不开。
-   * 这份替身的末句结束于 214000，而假播放器总长 212000，专门复现这个。
-   */
-  test.describe('最后一句顶到视频结尾', () => {
-    test.use({ fixtureCaptions: TAIL_CAPTIONS_FIXTURE })
-
-    test('播到视频结束时，最后一句也会揭开', async ({ window }) => {
-      await openReveal(window)
-
-      const count = await window.getByTestId('sentence').count()
-      const last = count - 1
-      await expectMasked(window, last)
-
-      const duration = Number(await window.getByTestId('seek').getAttribute('max'))
-      const t = await unitTime(window, last)
-      // 前提：这一句的句末确实够不着（否则这条用例验的不是那个边界）
-      expect(t.end, '末句没有超出视频总长，这条用例验不到那个边界').toBeGreaterThan(duration)
-
-      await seekTo(window, Math.max(0, duration - 2500))
-      await ensurePlaying(window)
-
-      // 播到结尾（假播放器到头会报 ended）
-      await expect(
-        window.locator('[data-testid="player-status"][data-status="ended"]'),
-      ).toBeVisible({ timeout: 15_000 })
-
-      await expect.poll(() => visuallyRevealed(window, last), { timeout: 5000 }).toBe(true)
-      await expectRevealed(window, last)
-    })
-
-    /** 拖到结尾不算听过：seek 把连续性打断了 */
-    test('直接拖到结尾不会揭开最后一句', async ({ window }) => {
-      await openReveal(window)
-      const last = (await window.getByTestId('sentence').count()) - 1
-
-      const duration = Number(await window.getByTestId('seek').getAttribute('max'))
-      await seekTo(window, duration)
-      await window.waitForTimeout(800)
-
-      await expectMasked(window, last)
-    })
-  })
-
-  test('往后拖跳过的句子仍然遮着；往回拖已揭开的保持揭开', async ({ window }) => {
-    await openReveal(window)
-
-    // 先正常播完第 0 句
-    await playToEndOf(window, 0)
-    await expect.poll(() => visuallyRevealed(window, 0), { timeout: 10_000 }).toBe(true)
-    await window.getByTestId('play-toggle').click()
-
-    // 往后拖，跨过好几句
-    const target = await unitTime(window, 6)
-    await seekTo(window, target.end + 500)
-    await window.waitForTimeout(600)
-    for (const i of [1, 2, 3, 4, 5, 6]) await expectMasked(window, i)
-
-    // 往回拖，已经揭开的那一句还开着
-    await seekTo(window, 0)
-    await window.waitForTimeout(400)
-    await expectRevealed(window, 0)
-  })
-
-  test('点全文里某一句跳过去，那一句不立刻揭开；播完才揭', async ({ window }) => {
-    await openReveal(window)
-
-    await window.getByTestId('sentence').nth(3).click()
-    await window.waitForTimeout(400)
-    // 点它是想练它，马上摊开答案等于白点
-    await expectMasked(window, 3)
-    // 中间跳过的也没揭
-    await expectMasked(window, 1)
-
-    // 让它播完
-    await playToEndOf(window, 3)
-    await expect.poll(() => visuallyRevealed(window, 3), { timeout: 10_000 }).toBe(true)
-  })
-})
-
-test.describe('边听边揭 · 跟读模式', () => {
-  test('停在句末时仍然遮着，按「继续」才揭开', async ({ window }) => {
-    await openReveal(window)
-    await window.getByTestId('shadow-toggle').click()
-
-    await window.getByTestId('sentence').nth(1).click()
     const bar = window.getByTestId('shadow-bar')
-    await expect(bar).toHaveAttribute('data-index', '1')
 
-    // 挪到这一句快结束的地方再等它停（这份替身的第 1 句有 17 秒，从头等会超时）
     await playToEndOf(window, 1)
-    await expect(bar).toHaveAttribute('data-paused', 'true', { timeout: 15_000 })
+    await expect(bar).toHaveAttribute('data-paused', 'true')
     // 还没跟读完 —— 绝不能提前揭开
     await expectMasked(window, 1)
 
@@ -784,14 +850,20 @@ test.describe('边听边揭 · 跟读模式', () => {
     await expectMasked(window, 2)
   })
 
+  test('空格和「继续」是同一件事：也揭开', async ({ window }) => {
+    await openReveal(window)
+    await playToEndOf(window, 1)
+    await expectMasked(window, 1)
+
+    await window.keyboard.press('Space')
+    await expectRevealed(window, 1)
+    await expectMasked(window, 2)
+  })
+
   test('「重复本句」不揭开', async ({ window }) => {
     await openReveal(window)
-    await window.getByTestId('shadow-toggle').click()
-
-    await window.getByTestId('sentence').nth(1).click()
     const bar = window.getByTestId('shadow-bar')
     await playToEndOf(window, 1)
-    await expect(bar).toHaveAttribute('data-paused', 'true', { timeout: 15_000 })
 
     // 「重复本句」= 回到这一句开头重播，不算读完
     await window.getByTestId('shadow-repeat').click()
@@ -800,74 +872,48 @@ test.describe('边听边揭 · 跟读模式', () => {
 
     // 重复之后再播到末尾、按「继续」，照常揭开（不是被永久锁住了）
     await playToEndOf(window, 1)
-    await expect(bar).toHaveAttribute('data-paused', 'true', { timeout: 15_000 })
+    await expect(bar).toHaveAttribute('data-paused', 'true')
     await window.getByTestId('shadow-continue').click()
     await expectRevealed(window, 1)
   })
 
-  /** 边界 3：一句播到一半切跟读开关，两个方向 */
-  test('跟读开→关：这一句播完按普通播放规则揭开', async ({ window }) => {
+  /** 上一句 / 下一句是**跳**：停在句末时按 → 走掉，刚才那一句没读完，不揭开 */
+  test('「下一句」「上一句」跳过去的句子不揭开', async ({ window }) => {
     await openReveal(window)
-    await window.getByTestId('shadow-toggle').click()
-
-    // 停在第 1 句中间
-    await playToEndOf(window, 1, 2500)
-    await window.waitForTimeout(400)
-    await expectMasked(window, 1)
-
-    // 播到一半关掉跟读
-    await window.getByTestId('shadow-toggle').click()
-    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-mode', 'false')
-
-    // 继续播完这一句 → 按普通播放规则揭开
-    await expect.poll(() => visuallyRevealed(window, 1), { timeout: 10_000 }).toBe(true)
-  })
-
-  test('跟读关→开：这一句按跟读规则停下，不提前揭开', async ({ window }) => {
-    await openReveal(window)
-
-    // 普通播放，停在第 1 句中间
-    await playToEndOf(window, 1, 2500)
-    await window.waitForTimeout(400)
-
-    // 播到一半打开跟读
-    await window.getByTestId('shadow-toggle').click()
     const bar = window.getByTestId('shadow-bar')
-    await expect(bar).toHaveAttribute('data-index', '1')
+    await playToEndOf(window, 1)
 
-    // 它应该停在这一句末尾等跟读，而不是揭开
-    await expect(bar).toHaveAttribute('data-paused', 'true', { timeout: 15_000 })
-    await expectMasked(window, 1)
+    await window.keyboard.press('ArrowRight')
+    await expect(bar).toHaveAttribute('data-index', '2')
+    await window.keyboard.press('ArrowRight')
+    await expect(bar).toHaveAttribute('data-index', '3')
+    await window.keyboard.press('ArrowLeft')
+    await expect(bar).toHaveAttribute('data-index', '2')
 
-    await window.getByTestId('shadow-continue').click()
-    await expectRevealed(window, 1)
+    for (const i of [1, 2, 3]) await expectMasked(window, i)
   })
 
-  /**
-   * **最后一句按「继续」也要揭开。**
-   *
-   * 这条钉的是"揭开挂在 `shadowContinue` 自己身上，而不是挂在 `goToUnit` 上"
-   * 这个决定：`shadowContinue` 在"已经是最后一句"时走的是**提前 return、
-   * 根本不调 `goToUnit`** 那个分支。挂到 `goToUnit` 的 `!sticky` 上看起来
-   * 更省事，跑其余用例也全绿——**只有最后一句会漏揭**。
-   */
+  test('句尾的重播按钮跳过去，那一句不立刻揭开；读完才揭', async ({ window }) => {
+    await openReveal(window)
+    await replaySentence(window, 3)
+    await window.waitForTimeout(500)
+    await expectMasked(window, 3)
+    // 跳过去的中间那几句也没揭开
+    for (const i of [0, 1, 2]) await expectMasked(window, i)
+
+    await playToEndOf(window, 3)
+    await expectMasked(window, 3)
+    await window.getByTestId('shadow-continue').click()
+    await expectRevealed(window, 3)
+  })
+
   test.describe('最后一句', () => {
-    /*
-      刻意**用默认替身**，不用 TAIL_CAPTIONS_FIXTURE：那一份的末句结束时间
-      超出视频总长，而跟读模式靠 `currentMs >= endMs` 判断句末——够不着，
-      于是它根本停不下来（见本期的范围外发现）。那条边界归普通播放那一组验。
-    */
-    test('跟读到最后一句，按「继续」也会揭开它', async ({ window }) => {
+    test('读到最后一句，按「继续」也会揭开它', async ({ window }) => {
       await openReveal(window)
-      await window.getByTestId('shadow-toggle').click()
 
       const last = (await window.getByTestId('sentence').count()) - 1
-      await window.getByTestId('sentence').nth(last).click()
-
       const bar = window.getByTestId('shadow-bar')
-      await expect(bar).toHaveAttribute('data-index', String(last))
       await playToEndOf(window, last)
-      await expect(bar).toHaveAttribute('data-paused', 'true', { timeout: 15_000 })
       await expectMasked(window, last)
 
       // 这一下走的是 nextUnitIndex 返回 -1 的那个分支
@@ -891,21 +937,21 @@ test.describe('边听边揭 · 跟读模式', () => {
     test.describe(`视频播完时的最后一句 · ${label}`, () => {
       test.use({ fixtureCaptions: fixture })
 
+      /** 从最后一句播起，把位置挪到视频快结束的地方，等它播完 */
+      async function playOut(page: Page): Promise<number> {
+        const last = (await page.getByTestId('sentence').count()) - 1
+        const t = await unitTime(page, last)
+        await replaySentence(page, last)
+        await seekTo(page, Math.max(t.start, DURATION_MS - 2500))
+        await expect(
+          page.locator('[data-testid="player-status"][data-status="ended"]'),
+        ).toBeVisible({ timeout: 15_000 })
+        return last
+      }
+
       test('停下来等跟读，而且不提前揭开', async ({ window }) => {
         await openReveal(window)
-        await window.getByTestId('shadow-toggle').click()
-
-        const last = (await window.getByTestId('sentence').count()) - 1
-        const t = await unitTime(window, last)
-        const duration = Number(await window.getByTestId('seek').getAttribute('max'))
-
-        await seekTo(window, Math.max(t.start, duration - 2500))
-        await ensurePlaying(window)
-
-        // 视频播完
-        await expect(
-          window.locator('[data-testid="player-status"][data-status="ended"]'),
-        ).toBeVisible({ timeout: 15_000 })
+        const last = await playOut(window)
 
         const bar = window.getByTestId('shadow-bar')
         await expect(bar).toHaveAttribute('data-index', String(last))
@@ -923,16 +969,10 @@ test.describe('边听边揭 · 跟读模式', () => {
        */
       test('按「继续」揭开最后一句，位置停在结尾、没有回到 0', async ({ window }) => {
         await openReveal(window)
-        await window.getByTestId('shadow-toggle').click()
-
-        const last = (await window.getByTestId('sentence').count()) - 1
-        const t = await unitTime(window, last)
-        const duration = Number(await window.getByTestId('seek').getAttribute('max'))
-        await seekTo(window, Math.max(t.start, duration - 2500))
-        await ensurePlaying(window)
+        const last = await playOut(window)
 
         const bar = window.getByTestId('shadow-bar')
-        await expect(bar).toHaveAttribute('data-paused', 'true', { timeout: 15_000 })
+        await expect(bar).toHaveAttribute('data-paused', 'true', { timeout: 5000 })
 
         await window.getByTestId('shadow-continue').click()
 
@@ -942,8 +982,8 @@ test.describe('边听边揭 · 跟读模式', () => {
         await expect(
           window.locator('[data-testid="player-status"][data-status="ended"]'),
         ).toBeVisible()
-        const cur = Number(await window.getByTestId('controls').getAttribute('data-current-ms'))
-        expect(cur).toBeGreaterThan(duration - 1000)
+        const cur = Number(await bar.getAttribute('data-current-ms'))
+        expect(cur).toBeGreaterThan(DURATION_MS - 1000)
 
         // 再等一会儿也不会连锁推进 / 连锁揭开
         await window.waitForTimeout(1000)
@@ -952,92 +992,13 @@ test.describe('边听边揭 · 跟读模式', () => {
       })
     })
   }
-
-  /**
-   * 播完之后**关掉跟读模式**同样不许重播。
-   *
-   * `setShadowMode(false)` 里有一行"是跟读停下的就自动续播"，
-   * 和「继续」那处是同一类：停在结尾时它会把整个视频倒回去重放。
-   */
-  test.describe('播完后关掉跟读也不重播', () => {
-    test.use({ fixtureCaptions: TAIL_CAPTIONS_FIXTURE })
-
-    test('停在结尾时关掉跟读：揭开最后一句，位置不回 0', async ({ window }) => {
-      await openReveal(window)
-      await window.getByTestId('shadow-toggle').click()
-
-      const last = (await window.getByTestId('sentence').count()) - 1
-      const t = await unitTime(window, last)
-      const duration = Number(await window.getByTestId('seek').getAttribute('max'))
-      await seekTo(window, Math.max(t.start, duration - 2500))
-      await ensurePlaying(window)
-
-      await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-paused', 'true', {
-        timeout: 15_000,
-      })
-
-      await window.getByTestId('shadow-toggle').click()
-
-      await expectRevealed(window, last)
-      await expect(
-        window.locator('[data-testid="player-status"][data-status="ended"]'),
-      ).toBeVisible()
-      const cur = Number(await window.getByTestId('controls').getAttribute('data-current-ms'))
-      expect(cur, '视频倒回去重播了').toBeGreaterThan(duration - 1000)
-    })
-  })
-
-  /**
-   * 回归：普通视频（末句远早于总长）不受这支旁路影响。
-   *
-   * 拖到视频最末尾时 `findActiveUnitIndex` 找的是"最后一个 startMs <= ms"，
-   * 所以当前句会落到**最后一个单元**（不是第 0 句）。即便如此也连锁不起来：
-   * 最后一个单元的 `nextUnitIndex` 返回 -1，`shadowIndex >= 0` 那道闸随即关死。
-   */
-  test('拖到视频最末尾不会连锁揭开（末句远早于总长的普通视频）', async ({ window }) => {
-    await openReveal(window)
-    await window.getByTestId('shadow-toggle').click()
-
-    const count = await window.getByTestId('sentence').count()
-    const last = count - 1
-    const t = await unitTime(window, last)
-    const duration = Number(await window.getByTestId('seek').getAttribute('max'))
-    // 前提：这份替身的末句确实远早于总长（否则验的不是这个回归）
-    expect(duration - t.end).toBeGreaterThan(10_000)
-
-    await seekTo(window, duration)
-    await window.waitForTimeout(1500)
-
-    // 一句都没被揭开
-    for (const i of [0, 1, 2, last]) await expectMasked(window, i)
-  })
-
-  test('正停在句末时关掉跟读模式：那一句算播完了，揭开', async ({ window }) => {
-    await openReveal(window)
-    await window.getByTestId('shadow-toggle').click()
-
-    await window.getByTestId('sentence').nth(1).click()
-    const bar = window.getByTestId('shadow-bar')
-    await playToEndOf(window, 1)
-    await expect(bar).toHaveAttribute('data-paused', 'true', { timeout: 15_000 })
-    await expectMasked(window, 1)
-
-    /**
-     * 这一句整句已经播完了，只是停着等跟读。关掉跟读模式之后播放头
-     * 已经越过它的句末，普通播放那条"越过句末才揭"的规则再也轮不到它——
-     * 不补这一下它会永远遮着。
-     */
-    await window.getByTestId('shadow-toggle').click()
-    await expectRevealed(window, 1)
-  })
 })
 
 test.describe('边听边揭 · 换人附和不停的单元', () => {
   test.use({ fixtureCaptions: SPEAKER_CHANGE_FIXTURE, fixtureSource: 'auto' })
 
-  test('不停的单元播过去就揭开，和普通播放一致', async ({ window }) => {
+  test('不停的单元播过去就算听完了：揭开', async ({ window }) => {
     await openReveal(window)
-    await window.getByTestId('shadow-toggle').click()
 
     // 找第一句"换人开头 + ≤2 词"的附和（M1 定的那条规则：这种不停）
     const idx = await window.evaluate(() => {
@@ -1052,11 +1013,8 @@ test.describe('边听边揭 · 换人附和不停的单元', () => {
     expect(idx, '这份替身里没有换人附和，用例验不到东西').toBeGreaterThan(0)
     await expectMasked(window, idx)
 
-    // 从前一句进来，让跟读自动推进到这个附和并直接播过去
-    await window.getByTestId('sentence').nth(idx - 1).click()
-    const bar = window.getByTestId('shadow-bar')
+    // 从前一句进来，「继续」之后自动推进到这个附和并直接播过去
     await playToEndOf(window, idx - 1)
-    await expect(bar).toHaveAttribute('data-paused', 'true', { timeout: 15_000 })
     await window.getByTestId('shadow-continue').click()
 
     // 附和不停、直接播过去 → 揭开
@@ -1066,22 +1024,27 @@ test.describe('边听边揭 · 换人附和不停的单元', () => {
 })
 
 test.describe('边听边揭 · 揭开记录', () => {
-  /** 播完第 0 句，返回"它确实揭开了" */
+  /** 把第 0 句读完（播到句末 → 继续），并在第 1 句上停住。返回时第 0 句已经揭开 */
   async function revealFirst(page: Page) {
     await playToEndOf(page, 0)
+    await page.getByTestId('shadow-continue').click()
     await expect.poll(() => visuallyRevealed(page, 0), { timeout: 10_000 }).toBe(true)
-    await page.getByTestId('play-toggle').click()
+    await playToEndOf(page, 1)
   }
 
   test('切比例时保留（已揭开的句子不受新比例影响）', async ({ window }) => {
     await openReveal(window, 100)
     await revealFirst(window)
 
+    await openTranscriptInfo(window)
     await window.getByTestId('mask-ratio-50').click()
+    await closeTranscriptInfo(window)
     await expectRevealed(window, 0)
     await expectMasked(window, 2)
 
+    await openTranscriptInfo(window)
     await window.getByTestId('mask-ratio-100').click()
+    await closeTranscriptInfo(window)
     await expectRevealed(window, 0)
   })
 
@@ -1089,29 +1052,50 @@ test.describe('边听边揭 · 揭开记录', () => {
     await openReveal(window)
     await revealFirst(window)
 
+    await openTranscriptInfo(window)
     await window.getByTestId('mask-mode-none').click()
+    await closeTranscriptInfo(window)
     await expectRevealed(window, 0)
     await expectRevealed(window, 2)
 
+    await openTranscriptInfo(window)
     await window.getByTestId('mask-mode-reveal').click()
+    await closeTranscriptInfo(window)
     await expectRevealed(window, 0)
-    // 没听过的那些回到遮着
+    // 没读过的那些回到遮着
+    await expectMasked(window, 2)
+  })
+
+  /** 快捷键 M 关掉再打开，等同切到不遮盖再切回来：回到的是「边听边揭」，记录还在 */
+  test('按 M 关掉遮盖再打开：回到边听边揭，记录保留', async ({ window }) => {
+    await openReveal(window)
+    await revealFirst(window)
+
+    await window.keyboard.press('m')
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-mode', 'none')
+    await expectRevealed(window, 2)
+
+    await window.keyboard.press('m')
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-mode', 'reveal')
+    await expectRevealed(window, 0)
     await expectMasked(window, 2)
   })
 
   /**
-   * 「不遮盖」期间播过去的句子**不记**进揭开记录：
-   * 不然用户在不遮盖下看完整个视频，再切到边听边揭会发现整篇已经全开了。
+   * 「不遮盖」期间读过去的句子**不记**进揭开记录：
+   * 不然用户在不遮盖下练完整个视频，再切到边听边揭会发现整篇已经全开了。
    */
-  test('不遮盖期间播过去的句子，切回边听边揭后仍然遮着', async ({ window }) => {
+  test('不遮盖期间读过去的句子，切回边听边揭后仍然遮着', async ({ window }) => {
     await load(window)
-    await expect(window.getByTestId('mask-mode-none')).toHaveAttribute('data-on', 'true')
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-mode', 'none')
 
     await playToEndOf(window, 0)
-    await window.waitForTimeout(2000)
-    await window.getByTestId('play-toggle').click()
+    await window.getByTestId('shadow-continue').click()
+    await playToEndOf(window, 1)
 
+    await openTranscriptInfo(window)
     await window.getByTestId('mask-mode-reveal').click()
+    await closeTranscriptInfo(window)
     await expectMasked(window, 0)
   })
 
@@ -1123,10 +1107,11 @@ test.describe('边听边揭 · 揭开记录', () => {
     await expectMasked(window, 0)
   })
 
-  test('从视频库点开，也清空揭开记录', async ({ window }) => {
+  test('回首屏再从「最近练过」点开，也清空揭开记录', async ({ window }) => {
     await openReveal(window)
     await revealFirst(window)
 
+    await goHome(window)
     await window
       .locator('[data-testid="library-item"][data-video-id="UF8uR6Z6KLc"]')
       .getByTestId('library-open')
@@ -1140,7 +1125,7 @@ test.describe('边听边揭 · 揭开记录', () => {
    * 已经揭开过几句之后切到「始终遮盖」：**全都重新遮上**。
    *
    * §4B.3：始终遮盖"不自动揭开，想看答案时切到「不遮盖」"——
-   * 它的含义就是字面的"全部"，不该因为之前在边听边揭下听过就露出来。
+   * 它的含义就是字面的"全部"，不该因为之前在边听边揭下读过就露出来。
    * 记录本身保留（切回边听边揭还在），只是这个模式不看它。
    */
   test('切到「始终遮盖」时，之前揭开的也重新遮上', async ({ window }) => {
@@ -1148,52 +1133,96 @@ test.describe('边听边揭 · 揭开记录', () => {
     await revealFirst(window)
     await expectRevealed(window, 0)
 
+    await openTranscriptInfo(window)
     await window.getByTestId('mask-mode-all').click()
+    await closeTranscriptInfo(window)
     await expectMasked(window, 0)
 
     // 记录没丢：切回边听边揭，那一句还是开着的
+    await openTranscriptInfo(window)
     await window.getByTestId('mask-mode-reveal').click()
+    await closeTranscriptInfo(window)
     await expectRevealed(window, 0)
   })
 
-  test('「始终遮盖」下播完整段也一句都不揭开', async ({ window }) => {
+  test('「始终遮盖」下读完也一句都不揭开', async ({ window }) => {
     await load(window)
+    await openTranscriptInfo(window)
     await window.getByTestId('mask-mode-all').click()
+    await closeTranscriptInfo(window)
 
     await playToEndOf(window, 0)
-    await window.waitForTimeout(2500)
-    await window.getByTestId('play-toggle').click()
+    await window.getByTestId('shadow-continue').click()
+    await playToEndOf(window, 1)
 
     await expectMasked(window, 0)
     await expectMasked(window, 1)
   })
 
-  test('已揭开的句子整句可查词，没揭开的仍然不出按钮', async ({ window }) => {
+  test('已揭开的句子整句可查词，没揭开的仍然不查', async ({ window }) => {
     await openReveal(window, 50)
     await revealFirst(window)
 
-    const trigger = window.getByTestId('lookup-trigger')
+    const card = window.getByTestId('lookup-card')
 
-    // 揭开了的那一句：整句选中照常出按钮
+    // 揭开了的那一句：整句选中照常查
     await selectWholeSentence(window, 0)
-    await expect(trigger).toBeVisible()
+    await expect(card).toBeVisible()
+    await window.getByTestId('lookup-close').click()
+    await expect(card).toHaveCount(0)
 
-    // 还遮着的那一句：跨过色块的选区不出按钮
+    // 还遮着的那一句：跨过色块的选区不查
     await selectWholeSentence(window, 2)
-    await expect(trigger).toHaveCount(0)
+    await window.waitForTimeout(300)
+    await expect(card).toHaveCount(0)
   })
 
-  test('揭开的句子在卡片「原句」里也是完整的', async ({ window }) => {
+  test('真的用鼠标：揭开的句子从头拖到尾能查整句；还遮着的句子拖过色块不查', async ({ window }) => {
     await openReveal(window, 50)
     await revealFirst(window)
 
-    await selectWord(window, 'plain', 0)
-    await window.getByTestId('lookup-trigger').click()
-    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    const card = window.getByTestId('lookup-card')
+    /** 第 index 句第一个词的左边缘、最后一个词的右边缘 */
+    const ends = (index: number) =>
+      window
+        .getByTestId('sentence-text')
+        .nth(index)
+        .evaluate((el) => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0)
+          const first = rects[0]
+          // 最后一个**词**所在的那一块：色块后面的句号可能单独折到下一行，那一块只有几像素宽，不能拿它当终点
+          const last = rects.filter((r) => r.width > 14).pop()!
+          return {
+            x1: first.left + 3,
+            y1: first.top + first.height / 2,
+            x2: last.right - 12,
+            y2: last.top + last.height / 2,
+            text: el.textContent ?? '',
+          }
+        })
 
-    const context = window.getByTestId('lookup-context')
-    await expect(context).toBeVisible()
-    // 这一句已经揭开了，卡片上不该还盖着
-    expect(await context.evaluate((el) => el.querySelectorAll('.mask').length)).toBe(0)
+    // 揭开了的那一句：这一句已经没有色块，整句拖选就是这一句
+    const open = await ends(0)
+    await window.mouse.move(open.x1, open.y1)
+    await window.mouse.down()
+    await window.mouse.move(open.x2, open.y2, { steps: 8 })
+    await window.mouse.up()
+    await expect(card).toBeVisible()
+    await expect(window.getByTestId('lookup-term')).toHaveText(open.text.trim())
+    await window.getByTestId('lookup-close').click()
+    await expect(card).toHaveCount(0)
+
+    // 还遮着的那一句：同样的拖法，选区里盖着答案 → 不查
+    await window.getByTestId('sentence').nth(2).scrollIntoViewIfNeeded()
+    const shut = await ends(2)
+    await window.mouse.move(shut.x1, shut.y1)
+    await window.mouse.down()
+    await window.mouse.move(shut.x2, shut.y2, { steps: 8 })
+    await window.mouse.up()
+    await window.waitForTimeout(300)
+    await expect(card).toHaveCount(0)
+    await expectMasked(window, 2)
   })
 })

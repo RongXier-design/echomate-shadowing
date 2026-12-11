@@ -5,7 +5,7 @@ import {
   ABOUT_ME_PLACEHOLDER,
   ABOUT_ME_PRIVACY,
 } from '@shared/about-me'
-import { PUNCTUATED_CAPTIONS_FIXTURE, expect, readDb, selectText, test } from './fixtures'
+import { PUNCTUATED_CAPTIONS_FIXTURE, expect, readDb, selectText, test, fillUrl } from './fixtures'
 
 /**
  * 「关于我」（v2.1-M4-4，TDD §7.2）。
@@ -30,9 +30,12 @@ const ECHO = '（替身收到了「关于我」：'
 
 test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE })
 
+/** 进设置页，并点「编辑」把「关于我」原地展开（v2.2：平时收着，只有一行说明和一个按钮） */
 async function openSettings(page: Page) {
   await page.getByTestId('settings-open').click()
   await expect(page.getByTestId('about-me-settings')).toHaveAttribute('data-loaded', 'true')
+  await page.getByTestId('about-me-edit').click()
+  await expect(page.getByTestId('about-me-editor')).toBeVisible()
 }
 
 async function closeSettings(page: Page) {
@@ -40,11 +43,10 @@ async function closeSettings(page: Page) {
 }
 
 async function explainCollege(page: Page) {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
   await selectText(page, 'college')
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-ai').click()
   await expect(page.getByTestId('explain')).toHaveAttribute('data-status', 'done', {
@@ -60,13 +62,36 @@ function storedAboutMe(userDataDir: string): string | null {
 }
 
 test.describe('设置页 · 关于我', () => {
+  test('平时收着：一行说明 + 「编辑」，点开才原地出现输入框，再点收起', async ({ window }) => {
+    await window.getByTestId('settings-open').click()
+    const row = window.getByTestId('about-me-settings')
+    await expect(row).toHaveAttribute('data-loaded', 'true')
+    // 收着的时候也说了这段话会发给 AI、不想发就留空
+    await expect(row).toContainText('不想发给 AI 就留空')
+    await expect(window.getByTestId('about-me-input')).toHaveCount(0)
+
+    const edit = window.getByTestId('about-me-edit')
+    await expect(edit).toHaveText('编辑')
+    await expect(edit).toHaveAttribute('aria-expanded', 'false')
+    await edit.click()
+    await expect(window.getByTestId('about-me-input')).toBeVisible()
+    await expect(edit).toHaveAttribute('aria-expanded', 'true')
+    // 输入框出现在这一行里面（原地），不是弹窗
+    expect(
+      await window.getByTestId('about-me-input').evaluate((el) => el.closest('[data-testid="about-me-settings"]') !== null),
+    ).toBe(true)
+
+    await edit.click()
+    await expect(window.getByTestId('about-me-input')).toHaveCount(0)
+  })
+
   test('三句文案都在：占位提示、隐私说明、改了不自动重写', async ({ window }) => {
     await openSettings(window)
     await expect(window.getByTestId('about-me-input')).toHaveAttribute(
       'placeholder',
       ABOUT_ME_PLACEHOLDER,
     )
-    // ⚠️ 隐私说明**一直显示**，不是只写在占位提示里（占位提示一打字就没了）
+    // ⚠️ 隐私说明在编辑期间**一直显示**，不是只写在占位提示里（占位提示一打字就没了）
     await expect(window.getByTestId('about-me-privacy')).toHaveText(ABOUT_ME_PRIVACY)
     await expect(window.getByTestId('about-me-cache-note')).toHaveText(ABOUT_ME_CACHE_NOTE)
 

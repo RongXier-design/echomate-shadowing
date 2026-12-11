@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { countWords, maskedWordIndices, splitWords } from '@shared/mask'
+import { countWords, maskOrder, maskedWordIndices, splitWords } from '@shared/mask'
+import { difficultyTier, wordDifficulty } from '@shared/word-difficulty'
 import { DEFAULT_MASK_CONFIG, MASK_RATIOS, sanitizeMaskConfig } from '@shared/mask-config'
 import type { ShadowUnit } from '@shared/types'
 
-/** 这一句被遮住的那几个词的原文 */
-function maskedWords(text: string, seed: number, ratio: number, sentenceIndex = 0): string[] {
-  const segs = splitWords(text)
-  const picked = maskedWordIndices(seed, sentenceIndex, countWords(text), ratio)
-  return segs.filter((s) => s.wordIndex >= 0 && picked.has(s.wordIndex)).map((s) => s.text)
+const VIDEO = 'H14bBuluwB8'
+
+/** 这一句被遮住的那几个词的原文，按原文顺序 */
+function maskedWords(text: string, ratio: number, sentenceIndex = 0, videoKey = VIDEO): string[] {
+  const picked = maskedWordIndices(text, ratio, videoKey, sentenceIndex)
+  return splitWords(text)
+    .filter((s) => s.wordIndex >= 0 && picked.has(s.wordIndex))
+    .map((s) => s.text)
 }
 
 describe('splitWords 分词', () => {
@@ -71,34 +75,145 @@ describe('splitWords 分词', () => {
   })
 })
 
+describe('wordDifficulty 难不难', () => {
+  it('功能词是最低一档：冠词、代词、介词、助动词、语气词', () => {
+    for (const w of ['the', 'a', 'of', 'to', 'I', 'you', 'is', 'would', 'and', 'Yeah', 'THE']) {
+      expect(difficultyTier(w), w).toBe(0)
+    }
+  })
+
+  it("缩写跟着前半截走：don't / I'm / it's 是功能词，弯撇号也认", () => {
+    for (const w of ["don't", "I'm", "it's", "they've", "wouldn't", 'don’t', 'we’ll']) {
+      expect(difficultyTier(w), w).toBe(0)
+    }
+  })
+
+  it('常用实词是中间一档，变形也认（walked / stories / stopped / bigger）', () => {
+    for (const w of ['people', 'think', 'good', 'walked', 'stories', 'stopped', 'bigger', 'making', "friend's", '2005']) {
+      expect(difficultyTier(w), w).toBe(1)
+    }
+  })
+
+  it('不在两张表里的词是难词', () => {
+    for (const w of ['grit', 'perseverance', 'graduated', 'calligraphy', 'well-known']) {
+      expect(difficultyTier(w), w).toBe(2)
+    }
+  })
+
+  it('档位压过长度：短的难词也比长的常用词难', () => {
+    expect(wordDifficulty('grit')).toBeGreaterThan(wordDifficulty('everything'))
+    expect(wordDifficulty('people')).toBeGreaterThan(wordDifficulty('themselves'))
+  })
+
+  it('同一档里字母多的更难；连字符和撇号不算字母', () => {
+    expect(wordDifficulty('perseverance')).toBeGreaterThan(wordDifficulty('grit'))
+    expect(wordDifficulty('co-op')).toBe(wordDifficulty('coop'))
+  })
+})
+
 describe('maskedWordIndices 遮哪几个', () => {
-  const TEXT = 'one two three four five six seven eight'
+  const TEXT = 'The psychologist explained that perseverance matters more than talent'
+  /** 档位全一样的一句：只剩哈希在定序 */
+  const FLAT = 'w0 w1 w2 w3 w4 w5 w6 w7'
 
-  it('同一个种子结果完全稳定', () => {
-    const a = maskedWords(TEXT, 12345, 50)
-    for (let i = 0; i < 20; i++) expect(maskedWords(TEXT, 12345, 50)).toEqual(a)
+  /** 用户的原话：「我希望永远遮盖的是相同的词」 */
+  it('同一个视频、同一句、同一个比例，结果永远一样', () => {
+    const a = maskedWords(TEXT, 50)
+    for (let i = 0; i < 20; i++) expect(maskedWords(TEXT, 50)).toEqual(a)
+    const b = maskedWords(FLAT, 50)
+    for (let i = 0; i < 20; i++) expect(maskedWords(FLAT, 50)).toEqual(b)
   })
 
-  it('换个种子结果不一样', () => {
-    // 不同种子理论上可能撞出同一组，所以扫一批里**至少有一个**不同即可
-    const base = maskedWords(TEXT, 1, 50).join('|')
-    const differs = Array.from({ length: 20 }, (_, i) => maskedWords(TEXT, i + 2, 50).join('|'))
-    expect(differs.some((d) => d !== base)).toBe(true)
+  /**
+   * 「切换开关前后不变」：函数的入参里根本没有"第几次选择"——
+   * 中间穿插别的比例、别的句子、别的视频，回来还是那一批。
+   */
+  it('中间算过别的比例、别的视频，再回来还是同一批词', () => {
+    const before = maskedWords(TEXT, 50)
+    maskedWords(TEXT, 100)
+    maskedWords(TEXT, 0)
+    maskedWords(FLAT, 50, 3, 'another-video')
+    expect(maskedWords(TEXT, 50)).toEqual(before)
   })
 
-  it('句号不同，遮的位置也不同（整篇不会每句都挖同样的位置）', () => {
-    const patterns = Array.from({ length: 10 }, (_, s) => maskedWords(TEXT, 777, 50, s).join('|'))
+  it('难词优先：一半的名额先给不常见的词', () => {
+    // 9 个词遮 5 个：5 个难词正好全进，功能词和常用词都露着
+    expect(maskedWords(TEXT, 50)).toEqual([
+      'psychologist',
+      'explained',
+      'perseverance',
+      'matters',
+      'talent',
+    ])
+  })
+
+  it('功能词在比例允许时不遮', () => {
+    // 7 个词遮 4 个，实词正好 4 个：the / in 一个都轮不到
+    const text = 'The kids in the village practiced calligraphy'
+    expect(maskedWords(text, 50)).toEqual(['kids', 'village', 'practiced', 'calligraphy'])
+    // 换个视频、换一句也一样：功能词排在最后不是哈希碰巧
+    for (let v = 0; v < 10; v++) {
+      expect(maskedWords(text, 50, v, `video-${v}`).filter((w) => difficultyTier(w) === 0)).toEqual([])
+    }
+  })
+
+  it('名额比实词多时才轮到功能词，而且实词一个不落', () => {
+    // 12 个词遮 6 个，实词只有 5 个
+    const masked = maskedWords('I want to be the kind of person that people believe in', 50)
+    expect(masked).toHaveLength(6)
+    expect(masked).toEqual(expect.arrayContaining(['want', 'kind', 'person', 'people', 'believe']))
+  })
+
+  it('名额比难词少时，留下的是更长的难词', () => {
+    // 4 个词遮 2 个，3 个难词里取最长的两个
+    expect(maskedWords('grit beats extraordinary intelligence', 50)).toEqual([
+      'extraordinary',
+      'intelligence',
+    ])
+  })
+
+  it('全是功能词的句子，该遮几个还是遮几个', () => {
+    expect(maskedWords('It is what it is', 50)).toHaveLength(3)
+  })
+
+  /** 比例调大时，原来被遮的词仍然被遮 */
+  it('换比例是单调的：小比例遮的词是大比例的子集', () => {
+    const texts = [TEXT, FLAT, 'Yeah.', 'I want to be the kind of person that people believe in', 'one two']
+    for (const text of texts) {
+      let prev = new Set<number>()
+      for (let ratio = 0; ratio <= 100; ratio += 5) {
+        const cur = maskedWordIndices(text, ratio, VIDEO, 2)
+        for (const i of prev) expect(cur.has(i), `${text} @${ratio}% 丢了第 ${i} 个词`).toBe(true)
+        expect(cur.size).toBeGreaterThanOrEqual(prev.size)
+        prev = new Set(cur)
+      }
+    }
+  })
+
+  it('maskOrder 和比例无关，遮的就是它的前 k 个', () => {
+    const order = maskOrder(TEXT, VIDEO, 0)
+    expect([...order].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
+    expect([...maskedWordIndices(TEXT, 50, VIDEO, 0)].sort()).toEqual(order.slice(0, 5).sort())
+  })
+
+  it('一样难的词之间，不同的句子挖的位置不同（整篇不会每句都挖同样的位置）', () => {
+    const patterns = Array.from({ length: 10 }, (_, s) => maskedWords(FLAT, 50, s).join('|'))
+    expect(new Set(patterns).size).toBeGreaterThan(1)
+  })
+
+  it('一样难的词之间，不同的视频挖的位置不同', () => {
+    const patterns = Array.from({ length: 10 }, (_, v) => maskedWords(FLAT, 50, 0, `video-${v}`).join('|'))
     expect(new Set(patterns).size).toBeGreaterThan(1)
   })
 
   it('100% 时每个词都遮', () => {
-    expect(maskedWords(TEXT, 42, 100)).toEqual(TEXT.split(' '))
+    expect(maskedWords(TEXT, 100)).toEqual(TEXT.split(' '))
   })
 
   it('50% 时每句恰好 round(词数 / 2) 个', () => {
     for (let n = 1; n <= 12; n++) {
       const text = Array.from({ length: n }, (_, i) => `w${i}`).join(' ')
-      expect(maskedWords(text, 99, 50), `${n} 个词`).toHaveLength(Math.round(n / 2))
+      expect(maskedWords(text, 50), `${n} 个词`).toHaveLength(Math.round(n / 2))
     }
   })
 
@@ -108,34 +223,27 @@ describe('maskedWordIndices 遮哪几个', () => {
    * 露出一串单词短句，读起来像提示而不像练习。
    */
   it('只有一个词的句子，50% 时也遮', () => {
-    expect(maskedWords('Yeah.', 7, 50)).toEqual(['Yeah'])
-  })
-
-  it('每一句至少有一个洞（k >= 1）', () => {
-    for (let n = 1; n <= 12; n++) {
-      const text = Array.from({ length: n }, (_, i) => `w${i}`).join(' ')
-      expect(maskedWords(text, 5, 50).length).toBeGreaterThanOrEqual(1)
-    }
+    expect(maskedWords('Yeah.', 50)).toEqual(['Yeah'])
   })
 
   it('没有词的句子一个都不遮，也不崩', () => {
-    expect(maskedWordIndices(1, 0, 0, 100).size).toBe(0)
-    expect(maskedWords('… —', 1, 100)).toEqual([])
+    expect(maskedWordIndices('', 100, VIDEO, 0).size).toBe(0)
+    expect(maskedWords('… —', 100)).toEqual([])
   })
 
   /** §4B.2：按单词遮，标点保留 */
   it('遮的永远是词核，标点一个都不在里面', () => {
     const text = "Truth be told, I never graduated. (Really!)"
     for (const ratio of MASK_RATIOS) {
-      for (const w of maskedWords(text, 31337, ratio)) {
+      for (const w of maskedWords(text, ratio)) {
         expect(w, `"${w}" 里混进了标点`).toMatch(/^[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*$/u)
       }
     }
   })
 
   it('比例越界时按 0~100 钳住，不抛', () => {
-    expect(maskedWordIndices(1, 0, 4, -50).size).toBe(0)
-    expect(maskedWordIndices(1, 0, 4, 500).size).toBe(4)
+    expect(maskedWordIndices('a b c d', -50, VIDEO, 0).size).toBe(0)
+    expect(maskedWordIndices('a b c d', 500, VIDEO, 0).size).toBe(4)
   })
 })
 
@@ -154,7 +262,7 @@ describe('遮盖不改 unit.text', () => {
     const before = JSON.parse(JSON.stringify(units))
 
     for (const [i, u] of units.entries()) {
-      maskedWordIndices(123, i, countWords(u.text), 50)
+      maskedWordIndices(u.text, 50, 'vid', i)
       splitWords(u.text)
     }
 

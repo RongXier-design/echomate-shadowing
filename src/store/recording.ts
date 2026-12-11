@@ -2,16 +2,15 @@ import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import { isRecordFull } from '@shared/record-config'
 import { encodeWav, wavDurationMs } from '@shared/wav'
 import type { RecordingEntry, RecordingSaveResponse, RecordingUsage } from '@shared/types'
+import { announce } from './announce'
 
 /**
  * 跟读录音的**数据**那一侧（v2-M4 §6）：片段收集、落盘、索引、占用。
  *
  * ## 它不负责什么
  *
- * · **录音的两个配置**（开关、空间上限）不在这里，在 `player.ts`——
- *   和 `vad` 并排。理由：开关决定"要不要开麦"，而麦克风挂在那个 store 上
- *   （§6.2 最后一条）。配置和引擎不同住的话，"开了录音但麦没开"
- *   这种事迟早发生，而且界面上看不出原因。
+ * · **录音的配置**（空间上限）不在这里，在 `player.ts`——开麦、收麦也在那边，
+ *   配置和引擎住在一起。
  * · **什么时候该收集**由 `player.ts` 说（它认识跟读状态机）。
  *   这里只提供 `beginUnit / collect / commit` 三个动作，自己不做任何判断。
  * · **播放**（回听、原声→我的）也在 `player.ts`：那要操作播放器。
@@ -79,26 +78,24 @@ export interface RecordingState {
   saveError: string | null
 
   /**
-   * 到达上限那条提示条被用户关掉了（§6.7 的「取消」）。
+   * 空间满了，而且用户**撞上过**：按了录音却没开麦，或者刚录的那一句被主进程拒了。
    *
-   * ⚠️ **它不是"停止保存"**——那个状态压根不存在，由"已用 ≥ 上限"算出来
-   * （`isRecordFull`）。这里只有一个事实："这一条提示条别再弹了"。
-   * 所以关掉它**不影响**主进程照旧拒、也不影响跟读栏那个持续可见的徽标
-   * （§6.7 第 5 条：不能让人以为还在录）。
+   * ⚠️ **它不是"停止保存"**——那个状态压根不存在，由"已用 ≥ 上限"算出来（`isRecordFull`）。
+   * 这里只记一个事实："有一句没录上，得告诉他"。跟读控制据此显示那条黄色的说明
+   * （设计稿 Errors：录音已经占满，这一句没有录上）。
    *
-   * 为什么在 store 而不是组件里的 useState：徽标在跟读栏、提示条在页面顶上，
-   * 而「清理」两边都能点。各记一套的话，从徽标清理完，
-   * 提示条还挂在那儿说"空间已满"。
+   * 只是满了、还没撞上时不说：用户没在录音，一条"这一句没有录上"是假话。
+   * 不满了（清理过、调大了上限）就自动复位。
    */
-  noticeDismissed: boolean
+  fullHit: boolean
   /**
    * 「清理」的确认框开着（§6.7：不可恢复，所以先确认一次）。
-   * 和上面同一个理由放在 store 里——两个入口共用同一个确认框。
+   * 放在 store 里：确认框挂在 App 那一层，而「清理全部录音」的按钮在跟读控制里。
    */
   confirming: boolean
 
-  /** 关掉提示条（§6.7 的「取消」）。之后仍然不保存，直到清理为止 */
-  dismissFullNotice(): void
+  /** 空间满着的时候按了录音 */
+  hitFull(): void
   /** 点「清理」：先弹确认框，不立刻删 */
   askClear(): void
   cancelClear(): void
@@ -144,6 +141,14 @@ export interface RecordingState {
   clearAll(): Promise<void>
   /** 换视频 / 回到"等待链接"：清掉索引、占用照旧（占用是全局的） */
   reset(): void
+  /**
+   * 重看上手引导时，这个视频的录音只放在内存里、不落盘；传 null 收起，内存里那几条一起丢掉。
+   *
+   * 示例视频也在「从这些开始」里，用户可能早就录过引导要录的第 1 句。一句只留一条，
+   * 引导里那一遍照常存的话会把他自己的那条覆盖掉，事后也找不回来。
+   * 引导期间这个视频看起来是"一句都没录过"，和第一次走引导时一样。
+   */
+  sandbox(videoId: string | null): void
 }
 
 /**
@@ -156,36 +161,40 @@ const pending = new Map<string, Float32Array[]>()
 
 const keyOf = (videoId: string, unitIndex: number) => `${videoId}:${unitIndex}`
 
+/**
+ * `entries` 现在装的是哪个视频的索引（null = 没有视频）。
+ *
+ * 存盘是异步的：按「继续」/ 换视频的那一刻录音才交去存，等它回来时
+ * 屏幕上可能已经是另一个视频了。不认一下的话，上一个视频第 5 句的录音
+ * 会被记到新视频的第 5 句名下——界面上凭空多出一行「回听」，播出来是别的话。
+ */
+let indexedVideo: string | null = null
+
+/** 录音只放在内存里的那个视频（见 sandbox），和它在内存里的录音，key 是句号 */
+let sandboxVideo: string | null = null
+const sandboxed = new Map<number, { bytes: Uint8Array; entry: RecordingEntry }>()
+
 export function createRecordingStore(
   deps: RecordingDeps,
 ): UseBoundStore<StoreApi<RecordingState>> {
   return create<RecordingState>((set, get) => {
     /**
      * 收下一份新的占用。**所有占用都走这里**（读、存、删、清理），
-     * 因为"提示条还该不该弹"这个判断只该有一处。
-     *
-     * 两种情况下那条提示条重新有资格弹出来：
-     *   · **上限这个数变了** —— 用户在设置页换了档位。在 500MB 那一档点过
-     *     「取消」，改成 100MB 是一个**新的决定**，得再说一次"现在又停了"
-     *     （§6.7 最后一条）。改大也复位，那时多半已经不满了。
-     *   · **已经不满了** —— 清理过了。下次再满该重新提醒一次，
-     *     否则用户这辈子只会看到一次提示条。
+     * 因为"那条说明还该不该在"这个判断只该有一处：不满了就收掉。
      */
     const applyUsage = (next: RecordingUsage, extra: Partial<RecordingState> = {}) => {
-      const prev = get().usage
-      const revive = next.maxBytes !== prev.maxBytes || !isRecordFull(next)
-      set({ usage: next, ...(revive ? { noticeDismissed: false } : {}), ...extra })
+      set({ usage: next, ...(isRecordFull(next) ? {} : { fullHit: false }), ...extra })
     }
 
     return {
       entries: new Map(),
       usage: EMPTY_USAGE,
       saveError: null,
-      noticeDismissed: false,
+      fullHit: false,
       confirming: false,
 
-      dismissFullNotice() {
-        set({ noticeDismissed: true })
+      hitFull() {
+        set({ fullHit: true })
       },
 
       askClear() {
@@ -206,6 +215,11 @@ export function createRecordingStore(
       },
 
       async loadForVideo(videoId) {
+        indexedVideo = videoId
+        if (videoId === sandboxVideo) {
+          set({ entries: new Map([...sandboxed].map(([i, r]) => [i, r.entry])) })
+          return
+        }
         try {
           const list = await deps.listRecordings(videoId)
           set({ entries: new Map(list.map((e) => [e.unitIndex, e])) })
@@ -233,6 +247,22 @@ export function createRecordingStore(
 
         const bytes = encodeWav(segments)
         if (!bytes) return
+
+        if (videoId === sandboxVideo) {
+          const entry: RecordingEntry = {
+            unitIndex,
+            bytes: bytes.length,
+            durationMs: wavDurationMs(segments),
+            ...meta,
+            createdAt: Date.now(),
+          }
+          sandboxed.set(unitIndex, { bytes, entry })
+          if (videoId === indexedVideo) {
+            set({ saveError: null, entries: new Map(get().entries).set(unitIndex, entry) })
+            announce(`第 ${unitIndex + 1} 句的录音已存上`)
+          }
+          return
+        }
 
         let res: RecordingSaveResponse
         try {
@@ -262,11 +292,19 @@ export function createRecordingStore(
            * 而"空间满了"那种失败清理之后立刻就能成。
            */
           console.warn('[record] 存录音被拒：', res.reason, res.error.message)
-          set({ saveError: res.error.message })
+          // 空间满了有自己的那条说明（带清理和调上限两个出口），不再另说一遍
+          if (res.reason === 'full') set({ fullHit: true, saveError: null })
+          else set({ saveError: res.error.message })
           return
         }
 
-        // 存成了：索引里补上这一句（界面据此显示麦克风图标和三个按钮）
+        // 屏幕上已经是别的视频了：文件存下了、占用也更新了，但索引不是它的
+        if (videoId !== indexedVideo) {
+          set({ saveError: null })
+          return
+        }
+
+        // 存成了：索引里补上这一句（界面据此显示「已录下」和回听那一行）
         const entry: RecordingEntry = {
           unitIndex,
           bytes: bytes.length,
@@ -278,9 +316,12 @@ export function createRecordingStore(
           createdAt: Date.now(),
         }
         set({ saveError: null, entries: new Map(get().entries).set(unitIndex, entry) })
+        // 看得见的人有绿色对勾，读屏用户靠这一句
+        announce(`第 ${unitIndex + 1} 句的录音已存上`)
       },
 
       read(videoId, unitIndex) {
+        if (videoId === sandboxVideo) return Promise.resolve(sandboxed.get(unitIndex)?.bytes ?? null)
         return deps.getRecording(videoId, unitIndex).catch((e) => {
           console.warn('[record] 取录音失败：', e)
           return null
@@ -292,6 +333,10 @@ export function createRecordingStore(
         const next = new Map(get().entries)
         next.delete(unitIndex)
         set({ entries: next, saveError: null })
+        if (videoId === sandboxVideo) {
+          sandboxed.delete(unitIndex)
+          return
+        }
 
         try {
           const res = await deps.removeRecording(videoId, unitIndex)
@@ -312,12 +357,30 @@ export function createRecordingStore(
       async clearAll() {
         const res = await deps.clearRecordings()
         pending.clear()
+        sandboxed.clear()
         applyUsage(res.usage, { entries: new Map(), saveError: null, confirming: false })
       },
 
       reset() {
+        indexedVideo = null
         pending.clear()
         if (get().entries.size > 0) set({ entries: new Map() })
+      },
+
+      sandbox(videoId) {
+        const prev = sandboxVideo
+        if (prev === videoId) return
+        sandboxVideo = videoId
+        sandboxed.clear()
+        if (prev === null) {
+          // 屏幕上正是这个视频：盘上那几条先不显示，引导里它是"一句都没录过"
+          if (indexedVideo === videoId) set({ entries: new Map() })
+          return
+        }
+        // 收起时丢掉引导里还没交出去的片段，不让它们晚一步落到真的录音里
+        for (const key of [...pending.keys()]) if (key.startsWith(`${prev}:`)) pending.delete(key)
+        // 屏幕上还是这个视频的话（原来就在看示例视频），索引里那几条是内存里的：换回盘上的
+        if (indexedVideo === prev) void get().loadForVideo(prev)
       },
     }
   })

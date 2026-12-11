@@ -2,7 +2,12 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { KEY_FILE, Keystore, type Cipher } from '../../electron/main/services/keystore'
+import {
+  KEY_FILE,
+  Keystore,
+  KeystoreUnreadableError,
+  type Cipher,
+} from '../../electron/main/services/keystore'
 
 /**
  * API key 的本机加密存储。
@@ -33,7 +38,7 @@ describe('Keystore', () => {
     const ks = new Keystore(dir, fakeCipher())
     ks.write(KEY)
     expect(ks.read()).toBe(KEY)
-    expect(ks.has()).toBe(true)
+    expect(ks.hasStored()).toBe(true)
   })
 
   it('落盘的是密文——文件里不能出现 key 的任何一部分', () => {
@@ -47,16 +52,45 @@ describe('Keystore', () => {
     const ks = new Keystore(dir, fakeCipher(false))
     expect(() => ks.write(KEY)).toThrow(/安全存储不可用/)
     expect(existsSync(join(dir, KEY_FILE))).toBe(false)
-    expect(ks.available()).toBe(false)
+    expect(ks.hasStored()).toBe(false)
   })
 
   it('没存过时读出 null，不抛异常', () => {
     const ks = new Keystore(dir, fakeCipher())
     expect(ks.read()).toBeNull()
-    expect(ks.has()).toBe(false)
+    expect(ks.hasStored()).toBe(false)
   })
 
-  it('解不开时当作没配（换机器/换钥匙串是正常情况，不该崩）', () => {
+  /**
+   * 「配没配过」只许看文件。macOS 上密码器的**任何**方法都会去取钥匙串里那把钥匙，
+   * 系统就可能弹框要登录密码——没存过 key 的人不该为了一句「未配置」被问密码。
+   */
+  it('hasStored 和「没存过时的 read」都不碰密码器', () => {
+    const calls = { available: 0, encrypt: 0, decrypt: 0 }
+    const real = fakeCipher()
+    const counting: Cipher = {
+      available: () => (calls.available++, real.available()),
+      encrypt: (p) => (calls.encrypt++, real.encrypt(p)),
+      decrypt: (d) => (calls.decrypt++, real.decrypt(d)),
+    }
+    const ks = new Keystore(dir, counting)
+    expect(ks.hasStored()).toBe(false)
+    expect(ks.read()).toBeNull()
+    ks.clear()
+    expect(calls).toEqual({ available: 0, encrypt: 0, decrypt: 0 })
+
+    // 存过之后 hasStored 仍然只看文件
+    ks.write(KEY)
+    const afterWrite = { ...calls }
+    expect(ks.hasStored()).toBe(true)
+    expect(calls).toEqual(afterWrite)
+  })
+
+  /**
+   * 以前这里返回 null（"当作没配"）。问题是界面于是把「钥匙串没放行」说成「还没配 key」，
+   * 而用户明明配过——现在抛一个专门的错误，由上层说清楚发生了什么、怎么再试。
+   */
+  it('解不开时抛 KeystoreUnreadableError，不悄悄当作没配', () => {
     new Keystore(dir, fakeCipher()).write(KEY)
 
     const otherMachine = new Keystore(dir, {
@@ -66,7 +100,28 @@ describe('Keystore', () => {
         throw new Error('解密失败')
       },
     })
-    expect(otherMachine.read()).toBeNull()
+    expect(() => otherMachine.read()).toThrow(KeystoreUnreadableError)
+    // 密文还在：没放行不等于没配过，文件不能因为一次失败被丢掉
+    expect(otherMachine.hasStored()).toBe(true)
+  })
+
+  it('钥匙串没放行（available 为 false）时读也是抛，不是 null', () => {
+    new Keystore(dir, fakeCipher()).write(KEY)
+    expect(() => new Keystore(dir, fakeCipher(false)).read()).toThrow(KeystoreUnreadableError)
+  })
+
+  it('加密那一下抛了（用户点了拒绝）：原来存着的那份不被写坏', () => {
+    new Keystore(dir, fakeCipher()).write(KEY)
+    const before = readFileSync(join(dir, KEY_FILE))
+    const denied = new Keystore(dir, {
+      available: () => true,
+      encrypt: () => {
+        throw new Error('denied')
+      },
+      decrypt: () => '',
+    })
+    expect(() => denied.write('sk-new-value')).toThrow()
+    expect(readFileSync(join(dir, KEY_FILE)).equals(before)).toBe(true)
   })
 
   it('写空串等于清除', () => {
@@ -117,19 +172,27 @@ describe('Keystore', () => {
       const ks = new Keystore(dir, fakeCipher())
       ks.write(KEY) // 正常写
       ks.read() // 正常读
-      ks.has()
+      ks.hasStored()
       ks.clear()
       ks.read() // 读一个不存在的
 
       // 解密失败那条路径最危险：最容易顺手把异常内容打出来，而它可能带着密文
       new Keystore(dir, fakeCipher()).write(KEY)
-      new Keystore(dir, {
-        available: () => true,
-        encrypt: () => Buffer.from([0]),
-        decrypt: () => {
-          throw new Error(`解密失败，密文是 ${KEY}`)
-        },
-      }).read()
+      let thrown: unknown
+      try {
+        new Keystore(dir, {
+          available: () => true,
+          encrypt: () => Buffer.from([0]),
+          decrypt: () => {
+            throw new Error(`解密失败，密文是 ${KEY}`)
+          },
+        }).read()
+      } catch (e) {
+        thrown = e
+      }
+      // 抛出去的那个错误会被上层转成界面提示：里面同样不许带原始异常的内容
+      expect(thrown).toBeInstanceOf(KeystoreUnreadableError)
+      expect((thrown as Error).message).not.toContain(KEY)
 
       // 加密不可用时会抛——抛可以，打印不行
       expect(() => new Keystore(dir, fakeCipher(false)).write(KEY)).toThrow()

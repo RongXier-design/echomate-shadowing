@@ -2,7 +2,7 @@
 
 > **English intro** — EchoMate is a macOS desktop app for practicing English by *shadowing* real YouTube videos.
 > Paste a video link, and EchoMate fetches the captions, splits them into natural speaking units, and pauses after
-> each one so you can repeat it out loud (or listen for your voice and continue automatically).
+> each one so you can repeat it out loud; press a key to record yourself and compare with the original.
 > Tap any word for an offline English–Chinese dictionary entry, ask your own AI provider for an in-depth explanation,
 > save words to a vocabulary book and review them with spaced repetition.
 > Everything stays on your Mac: no account, no server; AI features use your own API key (BYOK).
@@ -19,14 +19,33 @@ EchoMate 是一个用 YouTube 视频练英语「影子跟读」（shadowing）�
 ## 功能
 
 - **影子跟读**：按自然停顿把字幕切成跟读单元，播到句末自动暂停；可以重复当前句、继续下一句。
-- **自动跟读**（可选）：本机语音检测（VAD）听到你读完，自动播下一句。
-- **跟读录音**：每读一句录一条，可以回听「原声 → 我的」，也可以重录。
+- **跟读录音**：轮到你时按回车开始录、再按一次结束（不会自动开始或停止），可以回听「原声 → 我的」，也可以重录。
 - **字幕遮盖**：不遮盖 / 始终遮盖 / 边听边揭，练听力时用。
 - **离线词典**：划词先查内置的英汉词典（60,916 个词条），马上出中文释义和音标，**不联网、不花钱、不需要 API key**；认得出变形（`stories` → `story`、`went` → `go`）。也可以在搜索框里查字幕里没有的词。
-- **发音**：用系统自带的离线语音朗读单词和整句；跟读时点发音，朗读期间暂停收音。
+- **发音**：用系统自带的离线语音朗读单词和整句。
 - **AI 解词**（需要 API key）：按需生成、边写边显示，讲意思、场景、搭配、易混词和「它在这个视频里是什么意思」；同一个词第二次直接用本机缓存，不再花钱。可以在设置里写一段「关于我」，让例子更贴近你的生活。
 - **生词本与复习**：收藏时词典释义和 AI 讲解一起存下；按 SM-2 间隔重复复习，复习时不调用 AI、离线可用。
 - **学习计时与打卡**：今日目标、近 30 天打卡日历、总累计。
+
+### 快捷键和菜单
+
+跟读时手不用离开键盘，键位也写在对应的按钮上：
+
+| 键 | 做什么 |
+|---|---|
+| Space | 继续（播放这一句 / 下一句） |
+| ↩ | 开始录音，再按一次结束 |
+| ← → | 上一句 / 下一句 |
+| ↓ | 重复本句 |
+| L | 听我的 |
+| O | 原声接我的 |
+| M | 切换遮盖 |
+| ⌘, | 打开设置 |
+
+菜单栏里还有：
+
+- **EchoMate › 设置…**（⌘,）：和顶栏的「设置」一样。
+- **帮助 › 重新看一遍上手引导**：把第一次打开时的介绍和上手引导再走一遍。用的是引导自己的示例视频，走完或跳过后回到你原来的页面、视频和那一句；学习时长、生词、录音、设置都不受影响。
 
 ## 系统要求
 
@@ -131,10 +150,36 @@ npm run dev:tmp      # 用临时数据目录启动开发版（带测试种子数
 npm test             # 单元测试（离线）
 npm run e2e          # 端到端测试（离线，用替身字幕，不访问 YouTube）
 npm run dist         # 打包出 dmg（在 dist/ 里）
+npm run shots        # 把每个画面截成图，默认窗口和最小窗口各一套（在 artifacts/shots/ 里）
 ```
+
+### 端到端测试怎么跑
+
+端到端有 600 多条，完整跑一轮要几分钟。下面三种跑法按改动大小选：
+
+| 跑法 | 命令 | 什么时候用 | 大约多久 |
+|---|---|---|---|
+| 冒烟 | `npm run e2e:smoke` | 每次小改动之后先跑它。34 条，每个页面和主流程各一两条 | 约 30 秒 |
+| 分组 | `npm run e2e:play` 等 | 改了哪一块就跑哪一组（见下） | 1 到 3 分钟：data 约 50 秒、onboard 约 1 分钟、lookup 约 1.5 分钟、shell 约 2.5 分钟、play 约 2.5 分钟 |
+| 完整 | `npm run e2e` | 提 PR 前、合并分支后；改了 `src/store/player.ts`、`tests/e2e/fixtures.ts`、全局样式 `src/index.css` 或顶栏时 | 约 6 分钟（另加构建） |
+
+分组：
+
+- `e2e:play`：跟读、播放器、录音、播放选项、字幕栏、遮盖
+- `e2e:lookup`：查词、AI 讲解、生词本、复习
+- `e2e:shell`：顶栏、设置、今日已练、菜单、布局、骨架、动效
+- `e2e:onboard`：首次引导、用到时才出现的提示、出错说明、钥匙串、启动画面
+- `e2e:data`：视频库、升级、清理、抓字幕
+
+注意：
+
+- `npm run e2e` 会先构建；冒烟和分组命令**不构建**，跑的是 `out/` 里现成的产物。改了代码先 `npm run build`，不然测的是旧代码。
+- 每个 spec 文件恰好属于一组，新加 spec 要写进 `package.json` 的某一组，`tests/unit/e2e-groups.test.ts` 会检查。想把一条用例放进冒烟，就在它上面加 `{ tag: '@smoke' }`。
+- 默认 4 条同时跑。机器忙、或者在查偶发失败时，加 `E2E_WORKERS=1` 一条一条跑，比如 `E2E_WORKERS=1 npm run e2e:smoke`。
 
 - 在中国大陆 `npm install` 下载 Electron 很慢的话，可以先设 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 和 `ELECTRON_CUSTOM_DIR="{{ version }}"`（花括号原样写）。
 - ⚠️ `npm run dev`（不带 `:tmp`）和直接双击 `dist/` 里打出来的 `.app` 都会使用**真实数据目录**；开发和试用请用 `npm run dev:tmp`。
+- `npm run shots` 把每个画面截成图（输出在 `artifacts/shots/`，说明在 `scripts/shots.spec.ts` 文件头）。它会先构建，再给 `out/main/index.js` 打"不显示窗口"的补丁（`scripts/hide-windows.mjs`），几十次启动都不弹窗口。跑端到端测试时也不想看到窗口的话，`npm run build && npm run hide-windows` 之后再跑分组命令。补丁只改构建产物，正常启动的应用照常显示窗口。
 
 ## 免责声明
 
@@ -147,7 +192,7 @@ npm run dist         # 打包出 dmg（在 dist/ 里）
 ## 许可证与第三方
 
 - 本项目以 [MIT 许可证](LICENSE) 发布，Copyright (c) 2026 Xixi Yan。
-- 用到的第三方组件（Electron、React、ECDICT 离线词典、Silero VAD、onnxruntime-web、yt-dlp 等）及其许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 用到的第三方组件（Electron、React、ECDICT 离线词典、yt-dlp 等）及其许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 致谢
 

@@ -27,20 +27,6 @@ const MIME: Record<string, string> = {
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.map': 'application/json; charset=utf-8',
-  /**
-   * ⚠️ `.wasm` 必须是 `application/wasm`，不能落到 octet-stream（v1-M7）。
-   *
-   * `WebAssembly.instantiateStreaming` 会**校验 Content-Type**，不对就直接
-   * 拒绝编译。emscripten（ort-web 的加载器）有一条退回
-   * `arrayBuffer() + instantiate()` 的慢路，所以错的 MIME 未必表现成崩溃，
-   * 而是"多花一次 14 MB 的解析 + 控制台里一句没人看的警告"。
-   *
-   * 这条只在**打包后**才成立：dev 下 Vite 自己伺服，MIME 一直是对的。
-   * 典型的"两种模式走两条加载路径"——和 ort 的 .mjs 不能放 public/ 同一类。
-   */
-  '.wasm': 'application/wasm',
-  /** VAD 模型。ort 是 fetch + arrayBuffer 取的，MIME 不影响，写明只为别落到未知类型 */
-  '.onnx': 'application/octet-stream',
 }
 
 export interface RendererServer {

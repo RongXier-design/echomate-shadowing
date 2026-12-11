@@ -9,6 +9,7 @@ import {
   shoot,
   test,
   writeDb,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -34,7 +35,6 @@ const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
  * （M3-4 期间讲解一个字都不存，那一版的断言正好相反。）
  */
 async function aiExplain(page: Page) {
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-ai').click()
   await expect(page.getByTestId('explain')).toHaveAttribute('data-status', 'done', {
@@ -43,7 +43,7 @@ async function aiExplain(page: Page) {
 }
 
 async function saveWord(page: Page, index = 0): Promise<string> {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -67,7 +67,7 @@ async function openReview(page: Page) {
 }
 
 test.describe('生词本', () => {
-  test('收藏过的词条列在生词本里，展开能看回整张卡片', async ({ window, userDataDir }) => {
+  test('收藏过的词条列在生词本里，展开能看回整张卡片', { tag: '@smoke' }, async ({ window, userDataDir }) => {
     const term = await saveWord(window)
     await openVocab(window)
 
@@ -215,7 +215,18 @@ test.describe('生词本', () => {
     await openVocab(window)
     await expect(window.getByTestId('vocab-item')).toHaveCount(1)
 
+    /*
+      删除要点两下（v2.2）：第一下只是把按钮换成「确认删除 / 取消」。
+      它不可恢复、复习进度跟着一起没，而且就挨着「回到原句」。
+    */
     await window.getByTestId('vocab-remove').first().click()
+    await expect(window.getByTestId('vocab-item'), '只点一下就删掉了').toHaveCount(1)
+    expect(
+      readDb(userDataDir, (db) => db.prepare('SELECT * FROM vocab_items').all()),
+      '还没确认，库里就少了',
+    ).toHaveLength(1)
+
+    await window.getByTestId('vocab-remove-confirm').click()
     await expect(window.getByTestId('vocab-item')).toHaveCount(0)
     await expect(window.getByTestId('vocab-empty')).toBeVisible()
 
@@ -227,9 +238,148 @@ test.describe('生词本', () => {
     expect(states).toHaveLength(0)
   })
 
+  test('删除点了「取消」就什么都不发生，按钮回到原样', async ({ window, userDataDir }) => {
+    await saveWord(window)
+    await openVocab(window)
+
+    await window.getByTestId('vocab-remove').click()
+    // 默认焦点在「取消」上：手快连按两下回车不该把词删掉
+    await expect(window.getByTestId('vocab-remove-cancel')).toBeFocused()
+    await window.keyboard.press('Enter')
+
+    await expect(window.getByTestId('vocab-remove-confirm')).toHaveCount(0)
+    await expect(window.getByTestId('vocab-remove')).toHaveText('删除')
+    await expect(window.getByTestId('vocab-item')).toHaveCount(1)
+    expect(
+      readDb(userDataDir, (db) => db.prepare('SELECT * FROM vocab_items').all()),
+    ).toHaveLength(1)
+  })
+
+  /**
+   * 列表一行的长相（v2.2，设计稿 Vocab）。
+   *
+   * 这次改版的起因是"标签和按钮长得一样，只能靠试点来分"。所以这里验的不是像素，
+   * 是**角色**：哪些是字、哪些是按钮、主要按钮是不是只有一个。
+   */
+  test('一行里有什么：词条、类型、中文摘要、到期状态，两个按钮', async ({ window: page }) => {
+    const term = await saveWord(page)
+    // 摘要那一行应该等于词典释义的第一行（和收藏时看到的是同一本词典）
+    const firstLine = await page.evaluate(async (t) => {
+      const res = await window.api.dictLookup(t)
+      const tr = res.ok ? (res.result.entries[0]?.translation ?? '') : ''
+      return tr.split(/\\n|\n/)[0].trim()
+    }, term)
+    expect(firstLine, `词典里 ${term} 没有释义，这条用例的前提不成立`).not.toBe('')
+
+    await openVocab(page)
+    const item = page.getByTestId('vocab-item')
+
+    // 标题行：一行字，不是两个胶囊
+    await expect(page.getByTestId('vocab-summary')).toHaveText('共 1 条 · 今天要复习 1 条')
+    expect(
+      await page.getByTestId('vocab-summary').evaluate((el) => {
+        const s = getComputedStyle(el)
+        return [s.borderTopWidth, s.backgroundColor]
+      }),
+    ).toEqual(['0px', 'rgba(0, 0, 0, 0)'])
+
+    await expect(item.getByTestId('vocab-open')).toHaveText(term)
+    await expect(item.getByTestId('vocab-open')).toHaveCSS('font-size', '22px')
+    await expect(item.getByTestId('vocab-kind')).toHaveText('单词')
+    await expect(item.getByTestId('vocab-gloss')).toHaveText(firstLine)
+
+    // 刚收藏的词今天就到期：状态（圆点 + 加粗），不是灰字
+    const due = item.getByTestId('vocab-next-due')
+    await expect(due).toHaveText('今天到期')
+    await expect(due).toHaveAttribute('data-due', 'true')
+    await expect(due.locator('.status-dot')).toBeVisible()
+    expect(Number(await due.evaluate((el) => getComputedStyle(el).fontWeight))).toBeGreaterThanOrEqual(600)
+
+    // 能点的都是真按钮；静态信息不是
+    for (const id of ['vocab-open', 'vocab-jump', 'vocab-remove']) {
+      expect(await item.getByTestId(id).evaluate((el) => el.tagName)).toBe('BUTTON')
+    }
+    for (const id of ['vocab-kind', 'vocab-gloss', 'vocab-next-due']) {
+      expect(await item.getByTestId(id).evaluate((el) => el.tagName)).toBe('SPAN')
+    }
+    await expect(item.getByTestId('vocab-jump')).toHaveText('回到原句')
+    await expect(item.getByTestId('vocab-remove')).toHaveText('删除')
+
+    // 行与行之间是细线，没有卡片盒子
+    expect(
+      await item.evaluate((el) => {
+        const s = getComputedStyle(el)
+        return [s.borderTopWidth, s.borderLeftWidth, s.borderRightWidth, s.borderBottomWidth]
+      }),
+    ).toEqual(['1px', '0px', '0px', '0px'])
+
+    // 墨色实底的主要按钮这一屏只有一个：「开始复习」
+    const solid = await page.getByTestId('vocab-page').evaluate((root) => {
+      const ink = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim()
+      const probe = document.createElement('i')
+      probe.style.color = ink
+      root.appendChild(probe)
+      const inkRgb = getComputedStyle(probe).color
+      probe.remove()
+      return [...root.querySelectorAll('button')]
+        .filter((b) => getComputedStyle(b).backgroundColor === inkRgb)
+        .map((b) => b.textContent)
+    })
+    expect(solid).toEqual(['开始复习'])
+
+    await shoot(page, 'vocab-row')
+  })
+
+  test('还没到期的词写「N 天后复习」，是灰字不是状态', async ({ window, userDataDir }) => {
+    await saveWord(window)
+    // 把到期时间推到 3 天后的正午（避开"差几分钟跨天"的边界）
+    const dueAt = new Date()
+    dueAt.setDate(dueAt.getDate() + 3)
+    dueAt.setHours(12, 0, 0, 0)
+    expect(
+      writeDb(userDataDir, (db) =>
+        db.prepare('UPDATE review_state SET due_at = ?').run(dueAt.getTime()).changes,
+      ),
+    ).toBe(1)
+
+    await openVocab(window)
+    const due = window.getByTestId('vocab-next-due')
+    await expect(due).toHaveText('3 天后复习')
+    await expect(due).toHaveAttribute('data-due', 'false')
+    await expect(due.locator('.status-dot')).toHaveCount(0)
+    await expect(due).toHaveCSS('font-weight', '400')
+
+    /*
+      今天没有要复习的词：「开始复习」降成禁用的次要按钮，原因写在按钮上。
+      点进去只会看到"做完了"，留一个能点的主要按钮是骗人往里走。
+    */
+    await expect(window.getByTestId('vocab-summary')).toHaveText('共 1 条 · 今天要复习 0 条')
+    const start = window.getByTestId('vocab-start-review')
+    await expect(start).toBeDisabled()
+    await expect(start).toHaveText('今天没有要复习的')
+    await expect(start).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  })
+
+  /**
+   * ⚠️ 这一条依赖 App.tsx 把 `onReview` 接到切标签页上
+   * （`<VocabPage … onReview={() => setTab('review')} />`）。
+   */
+  test('点「开始复习」切到复习页，第一张卡已经摆好', { tag: '@smoke' }, async ({ window }) => {
+    const term = await saveWord(window)
+    await openVocab(window)
+
+    await window.getByTestId('vocab-start-review').click()
+
+    await expect(window.getByTestId('tab-review')).toHaveAttribute('data-active', 'true')
+    await expect(window.getByTestId('vocab-page')).toHaveCount(0)
+    await expect(window.getByTestId('review-card')).toHaveAttribute('data-term', term)
+  })
+
   test('生词本是空的时候给出下一步该做什么，而不是一片空白', async ({ window }) => {
     await openVocab(window)
     await expect(window.getByTestId('vocab-empty')).toContainText('划选')
+    await expect(window.getByTestId('vocab-summary')).toHaveText('共 0 条 · 今天要复习 0 条')
+    await expect(window.getByTestId('vocab-start-review')).toBeDisabled()
   })
 
   /**
@@ -259,7 +409,7 @@ test.describe('生词本', () => {
      * M3-5 之后可以改回划选整句。
      */
     test('长词条在列表里单行省略，不折行也不撑爆', async ({ window: page }) => {
-      await page.getByTestId('url-input').fill(URL)
+      await fillUrl(page, URL)
       await page.getByTestId('load-button').click()
       await expect(page.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -289,8 +439,8 @@ test.describe('生词本', () => {
       /*
         ⚠️ **先把那一行压窄，让它真的放不下。**
 
-        第一版直接量，`overflowing` 是 false 就红了——生词本页宽 1140，
-        这句 68 个字符在 14px 下只占四百多像素，根本溢不出来。那样下面几条
+        第一版直接量，`overflowing` 是 false 就红了——生词本页宽 920，
+        这句 68 个字符在 22px 下也就六百多像素，根本溢不出来。那样下面几条
         就全是"条件不成立时的空话"（§7C ⑥ 抓到过同一类）。
 
         真实情况里这条路是**走得到**的：真实字幕的整句远比替身里这句长，
@@ -324,7 +474,7 @@ test.describe('生词本', () => {
       // 按钮默认居中，抹不掉的话这一列的字会莫名其妙居中
       expect(measured.textAlign).toBe('left')
       // 公用类里的 `font: inherit` 不能把这里的字号也一起吃掉
-      expect(measured.fontSize).toBe('14px')
+      expect(measured.fontSize).toBe('22px')
 
       // 完整文本仍然在 DOM 里，读屏拿得到（截断只发生在显示层）
       await expect(term).toHaveAccessibleName(LONG)
@@ -341,7 +491,7 @@ test.describe('生词本', () => {
     test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE })
 
     test('点「回到原句」跳回播放页，并定位到那一句', async ({ window }) => {
-      await window.getByTestId('url-input').fill(URL)
+      await fillUrl(window, URL)
       await window.getByTestId('load-button').click()
       await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -382,7 +532,7 @@ test.describe('复习', () => {
 
   /**
    * 复习的核心约束：**没翻开答案就不能评分**。
-   * 能直接评分的话，「记得」就变成了"我猜我记得"，
+   * 能直接评分的话，「认识」就变成了"我猜我认识"，
    * 整个排程会建立在一堆没被验证过的自我感觉上。
    */
   test('必须先看答案才能评分', async ({ window }) => {
@@ -399,7 +549,7 @@ test.describe('复习', () => {
     await shoot(window, 'review-card')
   })
 
-  test('评「记得」→ 这条从队列消失，下次到期推到明天（真的落库了）', async ({
+  test('评「认识」→ 这条从队列消失，下次到期推到明天（真的落库了）', async ({
     window,
     userDataDir,
   }) => {
@@ -633,11 +783,10 @@ test.describe('复习 · 显示什么（M5-2）', () => {
     const aiStarts = await countAiStarts(app)
 
     // 划词 → 查词典 → **不点 AI 解词**直接收藏
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
     const term = await selectFirstWord(window, 0)
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await expect(window.getByTestId('dict-block')).toBeVisible()
     await window.getByTestId('lookup-save').click()
@@ -723,7 +872,7 @@ test.describe('复习设置', () => {
 })
 
 test('切到生词本再切回来，播放页的状态还在（播放器没被重建）', async ({ window }) => {
-  await window.getByTestId('url-input').fill(URL)
+  await fillUrl(window, URL)
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="player-status"][data-status="ready"]')).toBeVisible()
   const units = await window.getByTestId('sentence').count()

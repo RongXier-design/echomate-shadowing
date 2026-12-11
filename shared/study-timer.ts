@@ -4,16 +4,16 @@ import type { StudyDayEntry } from './types'
 /**
  * 学习计时器的累加状态机（v2-M3 §5.1 / §5.2）。
  *
- * **纯函数，时间全从事件参数进来**，理由同 shared/shadow-vad.ts：
+ * **纯函数，时间全从事件参数进来**：
  * 这样"睡一夜算不算"、"跨 0 点怎么分"这类判断全都能在 node 里拿假时钟跑完，
  * 不需要真的等一夜、也不需要真的跨一次 0 点。
  *
- * ## 计不计时只看用户点了什么
+ * ## 这里只认 start / pause，不认页面和播放器
  *
- * §5.1 定的：点「开始学习」才计、点「暂停」才停。**应用不替用户判断
- * "什么算学习"**——所以这里的事件集合里**故意没有**页面切换、播放状态、
- * 窗口焦点、页面可见性这些东西。切到生词本、视频暂停、窗口放到后面，
- * 计时照常走（E2E 正面钉住了这一条）。
+ * 事件集合里**故意没有**页面切换、播放状态、窗口焦点、页面可见性这些东西。
+ * v2.2 起表是开始跟读时自动开的，但那是顶栏组件在视频开始播时发一个 `start`
+ * （和用户在浮层里点「继续」是同一个事件）；开了之后**只有用户点「暂停」才停**。
+ * 切到生词本、视频暂停、窗口放到后面，计时照常走（E2E 正面钉住了这一条）。
  *
  * 三条兜底（§5.2）防的是"把时间记错"，不是"替用户判断":
  *   · `suspend` / `resume` —— 睡眠不计入，醒来转暂停
@@ -45,7 +45,7 @@ export const STUDY_FLUSH_MS = 30_000
 export const STUDY_MAX_STEP_MS = 5 * 60_000
 
 export interface StudyTimerState {
-  /** 用户点了「开始学习」而且还没点「暂停」 */
+  /** 表在走：开始跟读时自动开（或用户点了「继续」），而且还没点「暂停」 */
   running: boolean
   /** 上一次结算时的单调时刻。累加永远用它作差，**从不用墙钟作差**（§5.2） */
   lastMono: number
@@ -78,7 +78,7 @@ export interface StudyTimerState {
 }
 
 export type StudyTimerEvent =
-  /** 用户点「开始学习」 */
+  /** 开始跟读时自动发，或用户点「继续」 */
   | { type: 'start'; mono: number; wall: number }
   /** 用户点「暂停」 */
   | { type: 'pause'; mono: number; wall: number }
@@ -105,7 +105,7 @@ export interface StudyTimerStep {
   state: StudyTimerState
   /** 这一跳要写出去的增量；null = 不用写库 */
   flush: StudyDayEntry[] | null
-  /** 这一跳要弹到点提醒（§5.1：只提醒，不停计时也不停播放） */
+  /** 这一跳刚达成今日目标（每天最多一次）。v2.2 起只用来决定响不响那一声，不再弹横幅 */
   remind: boolean
 }
 
@@ -231,7 +231,7 @@ function finish(
 
 /**
  * @param goalMs 今日目标毫秒数，0 = 不设目标。由调用方从 settings 读来、
- *   已经过 sanitizeStudyGoalMs 清洗（和 shadow-vad 把 config 传进来同一个路子）。
+ *   已经过 sanitizeStudyGoalMs 清洗（配置由调用方传进来，这里不自己去读）。
  */
 export function stepStudyTimer(
   state: StudyTimerState,

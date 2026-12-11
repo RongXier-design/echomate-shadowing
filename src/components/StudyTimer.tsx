@@ -1,62 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { formatTime } from '@shared/youtube'
-import { useStudyStore } from '../store/study'
-import { useHoverTip } from './HoverTip'
-import { StudyGoalPopover } from './StudyGoalPopover'
-
-
-/**
- * 今日目标的进度环（v2-M5，交接包 2-1）。
- *
- * 用 SVG 的 stroke-dasharray 画，**不用 conic-gradient**：设计稿要求线头
- * 是圆的（`stroke-linecap: round`），而 conic-gradient 做不出圆线头，
- * 只能是齐口。26px 这么小的环上，齐口和圆头一眼就能看出差别。
- *
- * 从 12 点钟方向顺时针：SVG 的 0° 在 3 点钟，所以整个圆转 -90°。
- */
-function ProgressRing({ progress, reached }: { progress: number; reached: boolean }) {
-  const SIZE = 26
-  const WIDTH = 3
-  const r = (SIZE - WIDTH) / 2
-  const circumference = 2 * Math.PI * r
-
-  return (
-    <span className="study-ring" data-testid="study-ring" data-reached={reached} aria-hidden="true">
-      <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
-        <circle className="study-ring-track" cx={SIZE / 2} cy={SIZE / 2} r={r} strokeWidth={WIDTH} />
-        <circle
-          className="study-ring-fill"
-          cx={SIZE / 2}
-          cy={SIZE / 2}
-          r={r}
-          strokeWidth={WIDTH}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - progress)}
-          transform={`rotate(-90 ${SIZE / 2} ${SIZE / 2})`}
-        />
-      </svg>
-      {/* 达成之后环中间画一个勾——光看颜色变绿，余光里不够明确 */}
-      {reached && <span className="study-ring-check">✓</span>}
-    </span>
-  )
-}
+import { useOnboardingStore } from '../onboarding/store'
+import { useCheckinStore } from '../store/checkin'
+import { usePlayerStore } from '../store/player'
+import { goalReached, useStudyStore } from '../store/study'
+import { TodayPanel } from './TodayPanel'
 
 /**
- * 学习计时器（v2-M3 §5.3，v2-M5 §7.1 第 3 条重做成三段）。
+ * 顶栏左上角的「今日已练 12:30」（v2.2）。
  *
- * 住在顶栏右侧，三个页面都看得见。**三段彼此独立**（交接包 2）：
+ * 原来顶栏右侧常驻五样东西：计时读数、状态文字、「开始学习」、「打卡」、「设置」。
+ * 首屏最醒目的于是成了一个外围功能，而真正的第一步是填链接。现在计时、目标、打卡
+ * **合并成这一个文字按钮**，点开浮层再看详情（见 TodayPanel）。
  *
- *   ① 读数按钮   进度环 + 时间 + 目标，整段可点，点开今日目标浮层
- *   ② 状态文字   计时中（绿点 + 绿字）/ 已暂停（灰字）
- *   ③ 开始 / 暂停  **暂停时「开始学习」是主按钮**
- *
- * 为什么重做：M3 那一版太不显眼（Xixi 提的痛点）——一个小徽章按钮加一串
- * 灰数字钉在 tab 栏角上，开没开表全靠去看那个按钮上写的是什么。
- * 现在"走没走"由绿点和绿字说，"学了多少 / 还差多少"由环和数字说，
- * "该点什么"由第三段那个按钮说，三件事各有各的位置。
- *
- * §5.1 明确**不做重置**（误点会清掉一天的记录），也不显示"本次时长"。
+ * 这个组件仍然挂在 App 这一层、三个页面都看得见，而且**切页时不能重新挂载**：
+ * 重新挂载会 teardown ticker、再 load 一次，表会"卡一下"。
  *
  * 时间格式复用 `formatTime`（`m:ss`，超过一小时自动变 `h:mm:ss`）：
  * 同一个格式化函数，不另写一份——两份迟早在边界上对不上。
@@ -66,31 +24,45 @@ export function StudyTimer() {
   const todayMs = useStudyStore((s) => s.todayMs)
   const goalMs = useStudyStore((s) => s.goalMs)
   const load = useStudyStore((s) => s.load)
-  const start = useStudyStore((s) => s.start)
-  const pause = useStudyStore((s) => s.pause)
   const teardown = useStudyStore((s) => s.teardown)
 
-  const [goalOpen, setGoalOpen] = useState(false)
-  const closeGoal = useCallback(() => setGoalOpen(false), [])
+  /*
+    浮层开没开用打卡 store 的 `open`：它打开时要重读近 30 天、关掉时要把清零的
+    确认框复位，这两件事已经绑在那个开关上，另起一个 useState 就得再同步一遍。
+  */
+  const open = useCheckinStore((s) => s.open)
+  const toggle = useCheckinStore((s) => s.toggle)
+  const close = useCheckinStore((s) => s.close)
 
-  /**
-   * 「点击设置今日目标」。复用视频库那套 300ms 的自定义提示
-   * （同一个 hook，延迟和定位只有一个出处），**不用原生 `title`**——
-   * 原生的延迟 1~2 秒且网页改不了，还会和自定义提示叠出两层。
-   *
-   * 这里**不开** onlyWhenTruncated：提示说的是"这段能点"，
-   * 是一句正文里没有的话，截没截断都该说。
-   */
-  const tip = useHoverTip({ testId: 'study-tip' })
-
-  // 今天累计要在第一帧之前就位，否则"已学 18 分钟"会先闪一下 0:00。
-  // **只读，不开表**——开表只能由用户点（§5.1）
+  // 今天累计要在第一帧之前就位，否则会先闪一下 0:00。**只读，不开表**
   useEffect(() => {
     void load()
   }, [load])
 
   // 页面卸载时拆掉 ticker，别留一个没人管的 interval 每秒跑
   useEffect(() => teardown, [teardown])
+
+  /**
+   * **开始跟读时自动计时**（v2.2）。
+   *
+   * 只认"变成 playing"这一下：视频开始播而表没在走，就替用户开表。
+   * 之后视频停了、切页了都**不会自己停**——停只有浮层里的「暂停」一个入口。
+   * 用户暂停之后再次播放会重新开表，这正是"自动计时"的意思。
+   *
+   * 写成 store 的订阅而不是 `useEffect([status])`：要的是"这一下跳变"，
+   * 而 effect 在 StrictMode 下会多跑一遍，冷启动恢复出来的 playing 会被当成一次跳变。
+   */
+  useEffect(
+    () =>
+      usePlayerStore.subscribe((s, prev) => {
+        if (s.status !== 'playing' || prev.status === 'playing') return
+        // 从菜单重看引导时播的是示例视频，不算学习时长（表在重看开始时停了，结束后照原样）
+        if (useOnboardingStore.getState().replaying) return
+        const study = useStudyStore.getState()
+        if (!study.timer.running) void study.start()
+      }),
+    [],
+  )
 
   /**
    * §5.2 的两条兜底：睡眠停表 + 唤醒转暂停、退出前补写。
@@ -100,7 +72,7 @@ export function StudyTimer() {
    * 在等它，等不到就按 300ms 超时放行。
    *
    * 挂在这个组件上而不是 App 上：计时器本来就是这一层的事，
-   * 而它在 App 的 nav 里常驻，不会因为切 tab 被卸载。
+   * 而它在顶栏里常驻，不会因为切页被卸载。
    */
   useEffect(() => {
     const off = window.api.onStudyLifecycle((event) => {
@@ -121,124 +93,43 @@ export function StudyTimer() {
     return off
   }, [])
 
-  const goalMin = Math.round(goalMs / 60_000)
-  const hasGoal = goalMs > 0
-  /**
-   * 今天的目标达成了没有。
-   *
-   * 只是**换个样子**，不停表、不弹什么东西（§5.1：到点提醒也只是告知，
-   * "计时还在走，想继续就继续"）。达成之后进度环变绿、中间画一个 ✓、
-   * 目标那半句补上「已达成」。
-   */
-  const reached = hasGoal && todayMs >= goalMs
-  const progress = hasGoal ? Math.min(1, todayMs / goalMs) : 0
-
-  const toggleGoal = () => {
-    // 点下去就把提示收掉：弹层会盖在它上面，两层叠着很脏
-    tip.hide()
-    setGoalOpen((v) => !v)
-  }
+  const reached = goalReached(todayMs, goalMs)
 
   return (
     <div
-      className="study-timer"
+      className="today"
       data-testid="study-timer"
       data-running={running}
       // 精确值给 E2E 用：显示的那串是按秒取整的，拿它比毫秒会差最多一秒
       data-today-ms={todayMs}
-      // 达成与否在界面上是"环变绿 + 多一个 ✓"，属性是它唯一的客观出口
+      // 达成之后顶栏的数字当天一直是绿的（shell.css），浮层里条和大数字也变绿
       data-reached={reached}
     >
       {/*
-        ① 读数按钮：进度环 + 时间 + 目标，**整段可点**，点开今日目标浮层。
-
-        **是个真 `<button>`**，不是加了 onClick 的 `<span>`：
-        键盘能 Tab 到、按 Enter / 空格能触发、读屏会念成"按钮"。
-        换成 span 的话这三样一个都没有，而它是设目标的唯一入口。
-
-        ⚠️ 为什么目标不是一个独立的「目标」按钮（2026-10-13 定）：
-        加了那个按钮之后计时器从 227px 宽到 277px，"计时器不和 tab 标签
-        相交"要求的最小窗口宽度从 715 推到 815——一个小控件把整个应用的
-        最小宽度推高 85px。做成"数字那一段整体可点"之后才回得来。
+        **是个真 `<button>`**：键盘能 Tab 到、Enter / 空格能触发、读屏念成"按钮"。
+        它是计时、目标、打卡三样东西的唯一入口。
+        数字单独包一层，等宽数字只给它（秒在跳的时候「今日已练」四个字不跟着抖）。
       */}
       <button
         type="button"
-        className="study-readout"
-        data-testid="study-goal-open"
-        data-open={goalOpen}
-        data-has-goal={hasGoal}
+        className="today-btn"
+        data-testid="today-open"
+        data-open={open}
         aria-haspopup="dialog"
-        aria-expanded={goalOpen}
-        onClick={toggleGoal}
-        onMouseEnter={(e) => tip.show(e.currentTarget, '点击设置今日目标')}
-        onMouseLeave={tip.hide}
-        // 键盘走到这儿时也给，和鼠标一致；移开 / 失焦立刻收
-        onFocus={(e) => tip.show(e.currentTarget, '点击设置今日目标')}
-        onBlur={tip.hide}
+        aria-expanded={open}
+        onClick={toggle}
       >
-        {/* 没设目标时不画环——没有"几分之几"可言 */}
-        {hasGoal && <ProgressRing progress={progress} reached={reached} />}
-
-        {/*
-          暂停时数字变灰。光靠按钮文字不够：用户的眼睛在数字上，
-          而一个停住的数字和一个走得慢的数字看起来是一样的（§5.1）。
-        */}
-        <span className="study-elapsed" data-testid="study-elapsed" data-dim={!running}>
+        今日已练{' '}
+        <span className="today-elapsed" data-testid="study-elapsed">
           {formatTime(todayMs)}
         </span>
-
-        {hasGoal ? (
-          <span className="study-goal" data-testid="study-goal" data-reached={reached}>
-            / {goalMin} 分钟{reached ? ' 已达成' : ''}
-          </span>
-        ) : (
-          /* 没设目标时用强调色提示这儿能设（Xixi 2026-10-13 要求） */
-          <span className="study-goal-cta" data-testid="study-goal-cta">
-            设目标
-          </span>
-        )}
       </button>
 
       {/*
-        ② 状态文字。和按钮**分开**：按钮说的是"点我会怎样"，
-        这一段说的是"现在是什么状态"。合成一个的话，
-        「暂停」既像状态又像动作，用户得停下来想一下。
+        浮层挂在这一层里面：absolute 定位以按钮为参照，TodayPanel 里"点外面关闭"
+        也靠这层父子关系区分"点在按钮上"和"点在别处"。
       */}
-      {running ? (
-        <span className="study-state on" data-testid="study-state">
-          <span className="dot good" aria-hidden="true" />
-          计时中
-        </span>
-      ) : (
-        <span className="study-state" data-testid="study-paused">
-          已暂停
-        </span>
-      )}
-
-      {/*
-        ③ 开始 / 暂停。**暂停时「开始学习」是主按钮**（交接包 2-3）：
-        那时候整条顶栏里最该点的就是它。计时中则降为次要样式——
-        正在走的时候没什么需要用户做的。
-      */}
-      <button
-        type="button"
-        className={`study-btn ${running ? '' : 'primary'}`}
-        data-testid="study-toggle"
-        data-primary={!running}
-        onClick={() => void (running ? pause() : start())}
-        title={running ? '暂停计时（今天的累计不会清掉）' : '开始计时，记进今天的学习时长'}
-      >
-        {running ? '暂停' : '开始学习'}
-      </button>
-
-      {/*
-        弹层挂在计时器里面（而不是页面根上），这样 absolute 定位就以计时器
-        为参照，不用去算屏幕坐标；StudyGoalPopover 里"点外面关闭"的那个判断
-        也靠这层父子关系区分"点在触发器上"和"点在别处"。
-      */}
-      {goalOpen && <StudyGoalPopover onClose={closeGoal} />}
-
-      {tip.node}
+      {open && <TodayPanel onClose={close} />}
     </div>
   )
 }

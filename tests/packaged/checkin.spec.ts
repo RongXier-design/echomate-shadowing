@@ -63,12 +63,13 @@ test('打卡（打包版）：种 3 天 → 面板 3 个有颜色的格子 → �
   expect((await setGoal(window, 30 * MIN)).ok).toBe(true)
   await window.reload()
   await waitReady(window)
-  // 今天没种：顶栏是 0:00，目标显示「/ 30 分钟」
+  // 今天没种：顶栏是 0:00
   await expect(window.getByTestId('study-elapsed')).toHaveText('0:00')
-  await expect(window.getByTestId('study-timer')).toContainText('/ 30 分钟')
 
   // 2. 打开面板：30 格，有颜色的恰好是种的那 3 天，总累计对得上
-  await window.getByTestId('checkin-open').click()
+  await window.getByTestId('today-open').click()
+  // 目标在浮层上半截（v2.2：计时、目标、打卡合并进「今日已练」）
+  await expect(window.getByTestId('study-goal')).toContainText('目标 30 分钟')
   await expect(window.locator('[data-testid="checkin-panel"][data-status="ready"]')).toBeVisible()
   await expect(window.getByTestId('checkin-cell')).toHaveCount(30)
 

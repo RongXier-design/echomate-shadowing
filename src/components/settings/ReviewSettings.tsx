@@ -1,14 +1,22 @@
 import { useEffect, useState } from 'react'
-import { DEFAULT_REVIEW_CONFIG, PACE_LABEL } from '@shared/review'
+import { PACE_LABEL } from '@shared/review'
 import type { ReviewPace } from '@shared/types'
 import { useVocabStore } from '../../store/vocab'
+import { SegGroup } from '../SegGroup'
+import { SettingRow } from './SettingRow'
+
+/** 「按记忆曲线」是默认也是推荐值，排第一 */
+const PACES: ReviewPace[] = ['auto', 'intensive', 'relaxed']
 
 /**
  * 复习节奏。
  *
- * 「按记忆曲线」是默认也是推荐值——SM-2 的间隔本来就是照着遗忘曲线算的。
+ * 「按记忆曲线」就是 SM-2 原样的间隔——它本来就是照着遗忘曲线算的。
  * 另外两档不改曲线本身，只是把下次到期整体拉近或推远
  * （见 shared/review.ts 的 PACE_FACTOR）。
+ *
+ * 「每天最多复习」设计稿里没有画，功能保留：积压了两百条时一次全推出来，
+ * 多半的结果是直接关掉页面，这个上限是它唯一的出口。
  */
 export function ReviewSettings() {
   const config = useVocabStore((s) => s.config)
@@ -30,51 +38,44 @@ export function ReviewSettings() {
     }
   }
 
-  const PACES: ReviewPace[] = ['intensive', 'auto', 'relaxed']
-
   return (
-    <section className="settings-group" data-testid="review-settings" data-pace={config.pace}>
-      <h3>复习</h3>
-
-      <label>
-        节奏
-        <span className="row" data-testid="pace-options">
-          {PACES.map((p) => (
-            <button
-              key={p}
-              type="button"
-              className={`badge toggle ${config.pace === p ? 'on' : ''}`}
-              data-testid={`pace-${p}`}
-              data-selected={config.pace === p}
-              disabled={busy}
-              onClick={() => void update({ pace: p })}
-            >
-              {PACE_LABEL[p]}
-            </button>
-          ))}
-        </span>
-      </label>
-      <p className="muted hint">
-        「按记忆曲线」就是 SM-2 原样的间隔；「加强」把下次复习提前一半，「轻松」推后。
-        曲线本身不变，随时可以换回来。
-      </p>
-
-      <label>
-        每天最多复习
-        <input
-          type="number"
-          min={0}
-          max={500}
-          data-testid="daily-limit-input"
-          value={config.dailyLimit}
+    <>
+      <SettingRow
+        testId="review-settings"
+        title="复习节奏"
+        desc="决定生词多久再出现一次。"
+        attrs={{ 'data-pace': config.pace }}
+      >
+        <SegGroup
+          label="复习节奏"
+          testId="pace-options"
+          value={config.pace}
           disabled={busy}
-          onChange={(e) => void update({ dailyLimit: Number(e.target.value) || 0 })}
+          onPick={(pace) => void update({ pace })}
+          options={PACES.map((p) => ({ value: p, label: PACE_LABEL[p], testId: `pace-${p}` }))}
         />
-      </label>
-      <p className="muted hint">
-        0 表示不限。积压了两百条时一次全推出来，多半的结果是直接关掉页面——
-        默认 {DEFAULT_REVIEW_CONFIG.dailyLimit} 条。
-      </p>
-    </section>
+      </SettingRow>
+
+      <SettingRow
+        testId="daily-limit-settings"
+        title="每天最多复习"
+        htmlFor="daily-limit"
+        desc="到期的词一天最多推出这么多条，0 表示不限。"
+      >
+        <span className="setting-number">
+          <input
+            id="daily-limit"
+            type="number"
+            min={0}
+            max={500}
+            data-testid="daily-limit-input"
+            value={config.dailyLimit}
+            disabled={busy}
+            onChange={(e) => void update({ dailyLimit: Number(e.target.value) || 0 })}
+          />
+          条
+        </span>
+      </SettingRow>
+    </>
   )
 }

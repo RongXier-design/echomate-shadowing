@@ -8,7 +8,7 @@ import type { RecordingInput, RecordingUsage } from '@shared/types'
  *
  * 这一层拿**假通道**在 node 里跑：没有麦克风、没有 Electron，验的是
  * "片段按什么规则攒、什么时候清、编出来的 WAV 里到底是什么"。
- * 真实音频从哪儿来由 tests/dev 那一层验（真实 Silero + 注入的真实语音），
+ * 真实音频从哪儿来由 tests/e2e/recording.spec.ts 验（合成的麦克风音频流走完整条真实路径），
  * 文件和索引由 tests/unit/recordings.test.ts 验。
  */
 
@@ -52,6 +52,7 @@ beforeEach(() => {
   // 片段攒在模块级的 Map 里（它变得太频繁，不该进 state）。
   // 每条测试之间必须清掉，否则上一条的片段会漏进下一条
   s.store.getState().reset()
+  s.store.getState().sandbox(null)
 })
 
 describe('一句里的多段语音', () => {
@@ -172,6 +173,8 @@ describe('索引与占用', () => {
     const { store } = s
     const r = store.getState()
 
+    // 索引只认"屏幕上这个视频"：先打开它
+    await r.loadForVideo(VIDEO)
     r.beginUnit(VIDEO, 2)
     r.collect(VIDEO, 2, audio(1200))
     await r.commit(VIDEO, 2, META)
@@ -186,6 +189,43 @@ describe('索引与占用', () => {
       segSig: META.segSig,
     })
     expect(store.getState().usage.count).toBe(1)
+  })
+
+  /**
+   * 存盘是异步的（v2.2：按「继续」/ 换视频的那一刻录音才交去存）。
+   * 等它回来时屏幕上已经是另一个视频——文件照存、占用照更新，
+   * 但**不许**把它记进新视频的索引：那会让新视频的同一个句号凭空多出一行「回听」。
+   */
+  it('存盘回来时已经换了视频：占用更新，但不记进新视频的索引', async () => {
+    const { store } = s
+    const r = store.getState()
+
+    await r.loadForVideo(VIDEO)
+    r.beginUnit(VIDEO, 2)
+    r.collect(VIDEO, 2, audio(1200))
+    const saving = r.commit(VIDEO, 2, META)
+    // 存盘还在路上，用户已经打开了另一个视频
+    await r.loadForVideo('another-vid')
+    await saving
+
+    expect(store.getState().entries.size).toBe(0)
+    expect(store.getState().usage.count).toBe(1)
+    expect(store.getState().saveError).toBeNull()
+  })
+
+  /** 回到首屏（reset）之后存盘才回来：同理，不往一个已经清空的索引里塞东西 */
+  it('存盘回来时已经回了首屏：不往清空了的索引里塞东西', async () => {
+    const { store } = s
+    const r = store.getState()
+
+    await r.loadForVideo(VIDEO)
+    r.beginUnit(VIDEO, 2)
+    r.collect(VIDEO, 2, audio(1200))
+    const saving = r.commit(VIDEO, 2, META)
+    r.reset()
+    await saving
+
+    expect(store.getState().entries.size).toBe(0)
   })
 
   it('打开视频时把这个视频有录音的句子读回来', async () => {
@@ -211,6 +251,7 @@ describe('索引与占用', () => {
     })
     const r = store.getState()
 
+    await r.loadForVideo(VIDEO)
     r.beginUnit(VIDEO, 0)
     r.collect(VIDEO, 0, audio(500))
     await r.commit(VIDEO, 0, META)
@@ -238,9 +279,9 @@ describe('存不上的时候', () => {
     const { store } = setup({
       saveRecording: vi.fn(async () => ({
         ok: false as const,
-        reason: 'full' as const,
+        reason: 'io' as const,
         usage: usage(999, 9),
-        error: { code: 'RECORD_FULL' as const, message: '空间满了' },
+        error: { code: 'RECORD_IO' as const, message: '写不进去' },
       })),
     })
     const r = store.getState()
@@ -249,7 +290,7 @@ describe('存不上的时候', () => {
     r.collect(VIDEO, 0, audio(500))
     await r.commit(VIDEO, 0, META)
 
-    expect(store.getState().saveError).toBe('空间满了')
+    expect(store.getState().saveError).toBe('写不进去')
     expect(store.getState().entries.size).toBe(0)
     // 占用照样收下：界面要据此显示"已占用 / 上限"
     expect(store.getState().usage).toEqual(usage(999, 9))
@@ -324,10 +365,11 @@ describe('存不上的时候', () => {
   })
 
   /**
-   * 空间满那一条的回执，界面要靠它弹提示条（§6.7）。
-   * 占用必须被收下——提示条上那两个数（已占用 / 上限）就是从它来的。
+   * 空间满那一条的回执（§6.7）。占用必须被收下——说明上那个上限就是从它来的；
+   * 并且记下"撞上了"，跟读控制据此显示「录音已经占满，这一句没有录上」。
+   * 这种失败有自己的说明（带清理和调上限两个出口），所以**不再**另写一条 saveError。
    */
-  it('空间满：占用和上限都收下，界面据此弹提示条', async () => {
+  it('空间满：占用和上限都收下，记下撞上了，不另报一条存盘失败', async () => {
     const { store } = setup({
       saveRecording: vi.fn(async () => ({
         ok: false as const,
@@ -343,7 +385,9 @@ describe('存不上的时候', () => {
     await r.commit(VIDEO, 0, META)
 
     expect(store.getState().usage).toEqual({ bytes: 600, count: 9, maxBytes: 500 })
-    expect(store.getState().saveError).toBe('录音空间已满')
+    expect(store.getState().fullHit).toBe(true)
+    expect(store.getState().saveError).toBeNull()
+    expect(store.getState().entries.size).toBe(0)
   })
 
   it('读占用 / 读索引失败只是少显示一点，不抛', async () => {
@@ -363,109 +407,144 @@ describe('存不上的时候', () => {
 })
 
 /**
- * 到达上限之后那条提示条的存亡（v2-M4 §6.7，第 6 步）。
+ * 「录音已经占满，这一句没有录上」那条说明什么时候在（设计稿 Errors）。
  *
  * **"停止保存"这个状态不在这里**——它是主进程从"已用 ≥ 上限"算出来的
- * （tests/unit/recordings.test.ts 那一组）。这里只管一件事：
- * 那条提示条什么时候该弹、什么时候该闭嘴。
- *
- * 为什么"关掉了"要进 store 而不是组件里的 useState：徽标（跟读栏）和提示条
- * （页面顶上）是两个组件，而「清理」这件事两边都能点。各记一套的话，
- * 从徽标点进去清理完，提示条还挂在那儿说"空间已满"。
+ * （tests/unit/recordings.test.ts 那一组）。这里只管一件事：`fullHit`，
+ * 也就是"满了，而且用户撞上过"。只是满了、没人在录时不说——那时一句"没有录上"是假话。
  */
-describe('到达上限的提示条', () => {
+describe('空间满了的说明', () => {
   const full = (maxBytes = 500): RecordingUsage => ({ bytes: maxBytes + 100, count: 9, maxBytes })
   const room = (maxBytes = 500): RecordingUsage => ({ bytes: 10, count: 1, maxBytes })
 
   const withUsage = (usage: RecordingUsage) =>
     setup({ recordingUsage: vi.fn(async () => usage) })
 
-  it('默认没人关过它', () => {
-    expect(s.store.getState().noticeDismissed).toBe(false)
+  it('默认没撞上；启动时读到已经满了也不算撞上', async () => {
+    expect(s.store.getState().fullHit).toBe(false)
     expect(s.store.getState().confirming).toBe(false)
+
+    const { store } = withUsage(full())
+    await store.getState().loadUsage()
+    expect(store.getState().fullHit).toBe(false)
   })
 
-  /**
-   * 「取消」= 关掉提示条，**但之后仍然不保存**（§6.7 的硬上限）。
-   *
-   * store 这一侧只有"别再弹了"这一个事实；"还是满的"仍然是
-   * `usage` 算出来的——所以界面上那个持续可见的徽标照旧（§6.7 第 5 条），
-   * 而主进程照旧拒。这两件事都不受这一下影响，正是设计要的。
-   */
-  it('点「取消」只是不再弹，占用和上限一个字不动', async () => {
+  it('满着的时候按了录音：记下撞上了，占用和上限一个字不动', async () => {
     const { store } = withUsage(full())
     await store.getState().loadUsage()
 
-    store.getState().dismissFullNotice()
+    store.getState().hitFull()
 
-    expect(store.getState().noticeDismissed).toBe(true)
+    expect(store.getState().fullHit).toBe(true)
     expect(store.getState().usage).toEqual(full())
   })
 
-  /** 关过之后再读一次占用（设置页一打开就读）不该把它又弹回来 */
-  it('关掉之后再读占用，还是满的就不再弹', async () => {
+  /** 还是满的：再读一次占用（设置一打开就读）不该把说明收掉 */
+  it('撞上之后再读占用，还是满的就继续说', async () => {
     const { store } = withUsage(full())
     await store.getState().loadUsage()
-    store.getState().dismissFullNotice()
+    store.getState().hitFull()
 
     await store.getState().loadUsage()
-    expect(store.getState().noticeDismissed).toBe(true)
+    expect(store.getState().fullHit).toBe(true)
   })
 
-  /**
-   * **改小上限要重新弹一次**（§6.7 最后一条）。
-   *
-   * 用户在 500MB 那一档点过「取消」，然后把上限改成 100MB——
-   * 那是一个**新的决定**，得再告诉他一次"现在已经超了、又停了"。
-   * 判据是"上限这个数变了"，所以改大改小都复位（改大之后多半已经不满了）。
-   */
-  it('上限变了就重新有资格弹，哪怕之前点过取消', async () => {
+  /** 「去设置调大上限」这条出路：上限调大到不满了，说明自己收掉 */
+  it('不满了就复位（调大了上限，或者清理过）', async () => {
     const { store, deps } = withUsage(full(500))
     await store.getState().loadUsage()
-    store.getState().dismissFullNotice()
-    expect(store.getState().noticeDismissed).toBe(true)
+    store.getState().hitFull()
 
-    // 用户在设置页改小了档位 → setRecordMaxBytes 落库后重读占用
-    ;(deps.recordingUsage as ReturnType<typeof vi.fn>).mockResolvedValue(full(100))
+    ;(deps.recordingUsage as ReturnType<typeof vi.fn>).mockResolvedValue(room(2000))
     await store.getState().loadUsage()
 
-    expect(store.getState().noticeDismissed).toBe(false)
+    expect(store.getState().fullHit).toBe(false)
   })
 
-  it('已经不满了就复位：下次真的满了会再弹一次', async () => {
-    const { store, deps } = withUsage(full())
-    await store.getState().loadUsage()
-    store.getState().dismissFullNotice()
-
-    ;(deps.recordingUsage as ReturnType<typeof vi.fn>).mockResolvedValue(room())
-    await store.getState().loadUsage()
-
-    expect(store.getState().noticeDismissed).toBe(false)
-  })
-
-  /** 「清理」的确认框：开、关、以及清完之后自己收掉 */
-  it('确认框开关；清理完成后确认框关掉、提示条复位', async () => {
+  /** 「清理全部录音」的确认框：开、关、以及清完之后自己收掉 */
+  it('确认框开关；取消不收说明，清理完成后确认框和说明一起收掉', async () => {
     const { store } = setup({
       recordingUsage: vi.fn(async () => full()),
       clearRecordings: vi.fn(async () => ({ removed: 9, usage: usage(0, 0) })),
     })
     await store.getState().loadUsage()
-    store.getState().dismissFullNotice()
+    store.getState().hitFull()
 
     store.getState().askClear()
     expect(store.getState().confirming).toBe(true)
 
     store.getState().cancelClear()
     expect(store.getState().confirming).toBe(false)
-    // 取消确认不等于取消提示条：它仍然是关着的（用户刚才关过）
-    expect(store.getState().noticeDismissed).toBe(true)
+    // 取消确认什么都没删：还是满的，说明还在
+    expect(store.getState().fullHit).toBe(true)
 
     store.getState().askClear()
     await store.getState().clearAll()
 
     expect(store.getState().confirming).toBe(false)
     expect(store.getState().usage).toEqual(usage(0, 0))
-    // 清完了：不满了 → 下次真满了还会弹
-    expect(store.getState().noticeDismissed).toBe(false)
+    expect(store.getState().fullHit).toBe(false)
+  })
+})
+
+describe('重看引导时示例视频的录音只在内存里（sandbox）', () => {
+  const SAMPLE = 'RcGyVTAoXEU'
+  const mine = { unitIndex: 0, bytes: 90156, durationMs: 2816, ...META, createdAt: 1 }
+
+  it('不落盘、不碰用户原有的那条；回听读到的是内存里这一条', async () => {
+    const getRecording = vi.fn(async () => new Uint8Array([1, 2, 3]))
+    const listRecordings = vi.fn(async () => [mine])
+    const { store, saved, deps } = setup({ getRecording, listRecordings })
+    const r = store.getState()
+
+    r.sandbox(SAMPLE)
+    await r.loadForVideo(SAMPLE)
+    // 引导里这个视频看起来一句都没录过，和第一次走引导一样
+    expect(store.getState().entries.size).toBe(0)
+    expect(listRecordings).not.toHaveBeenCalled()
+
+    r.beginUnit(SAMPLE, 0)
+    r.collect(SAMPLE, 0, audio(400))
+    await r.commit(SAMPLE, 0, META)
+    expect(saved).toHaveLength(0)
+    expect(store.getState().entries.get(0)?.durationMs).toBe(400)
+    const bytes = await r.read(SAMPLE, 0)
+    expect(bytes && durationOf(bytes)).toBe(400)
+    expect(getRecording).not.toHaveBeenCalled()
+
+    // 重录：只删内存里的，不去删盘上用户自己的那条
+    await r.forget(SAMPLE, 0)
+    expect(deps.removeRecording).not.toHaveBeenCalled()
+    expect(await r.read(SAMPLE, 0)).toBeNull()
+  })
+
+  it('收起之后内存里的丢掉，没交出去的片段也不会晚一步落盘；再打开读的是盘上的', async () => {
+    const listRecordings = vi.fn(async () => [mine])
+    const { store, saved } = setup({ listRecordings })
+    const r = store.getState()
+
+    r.sandbox(SAMPLE)
+    await r.loadForVideo(SAMPLE)
+    r.beginUnit(SAMPLE, 0)
+    r.collect(SAMPLE, 0, audio(400))
+    await r.commit(SAMPLE, 0, META)
+    r.collect(SAMPLE, 0, audio(200))
+
+    // 屏幕上还是示例视频（原来就在看它）：索引换回盘上用户自己的那条
+    r.sandbox(null)
+    await vi.waitFor(() => expect(store.getState().entries.get(0)?.bytes).toBe(90156))
+    await r.commit(SAMPLE, 0, META)
+    expect(saved).toHaveLength(0)
+  })
+
+  it('别的视频照常落盘（重看开始前那一句的最后一段还在路上）', async () => {
+    const { store, saved } = setup()
+    const r = store.getState()
+    r.sandbox(SAMPLE)
+    r.beginUnit(VIDEO, 2)
+    r.collect(VIDEO, 2, audio(300))
+    await r.commit(VIDEO, 2, META)
+    expect(saved).toHaveLength(1)
+    expect(saved[0].videoId).toBe(VIDEO)
   })
 })

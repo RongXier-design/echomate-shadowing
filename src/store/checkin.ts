@@ -281,11 +281,11 @@ export function totalPhrase(ms: number): string {
 
 /**
  * 确认框文案（§9.0 决定 D）。目标的写法和顶栏「/ 30 分钟」一致（60 分钟就写「60 分钟」）。
- * 没设目标时后半句换成「今日目标设置不受影响。」
+ * 没设目标时后半句换成「每日目标设置不受影响。」
  */
 export function clearConfirmText(c: { days: number; ms: number; goalMs: number }): string {
   const goal =
-    c.goalMs > 0 ? `今日目标（${Math.round(c.goalMs / 60_000)} 分钟）会保留。` : '今日目标设置不受影响。'
+    c.goalMs > 0 ? `每日目标（${Math.round(c.goalMs / 60_000)} 分钟）会保留。` : '每日目标设置不受影响。'
   return `将清除 ${c.days} 天、${totalPhrase(c.ms)}的学习记录，不可恢复。${goal}`
 }
 

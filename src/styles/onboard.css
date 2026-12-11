@@ -1,0 +1,700 @@
+/*
+  首次启动引导（设计稿 Onb1 / Onb2 / Onb2ok / Onb2no / Guide1～5 / GuideNoMic）。
+
+  两部分：
+    · 介绍那几屏（.ob-cover）——盖住整个窗口的白底页面；
+    · 上手引导（.ob-banner / .ob-target）——长在真实的跟读控制里的一条墨色横幅，
+      和这一步要按的那个按钮外面的一圈环。
+  颜色全部走 index.css 的变量；按钮、链接、小标签沿用 play.css 的 .ep-btn / .ep-link / .ep-label。
+*/
+
+/* ───────────────────────── 介绍那几屏 ───────────────────────── */
+
+.ob-cover {
+  position: fixed;
+  inset: 0;
+  /* 比顶栏和提示条高，比确认框（.modal-backdrop 300）低 */
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+  /* 和启动画面同一个"揭开"：淡出那一刻底下的跟读界面和引导横幅早已就位 */
+  transition: opacity var(--mo-slow) var(--mo-out);
+}
+
+/*
+  正在揭开：同一帧起不拦鼠标（键盘那一半由 inert 管，见 Onboarding）。
+  到点由定时器卸载，不等 transitionend。
+*/
+.ob-cover[data-phase='leaving'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 这一屏本身只是焦点的落脚处，不是控件，不画焦点环 */
+.ob-cover:focus {
+  outline: none;
+}
+
+.ob-main {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 36px 48px 32px;
+}
+
+/*
+  报头一行。原生标题栏是藏着的、应用自己的顶栏又被盖住了，所以这一行要能拖动窗口；
+  里面可点的东西（跳过介绍）必须 no-drag，否则点不动——和 .topbar 是同一条规矩。
+*/
+.ob-masthead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  padding-bottom: 14px;
+  border-bottom: 3px double var(--text);
+  -webkit-app-region: drag;
+}
+
+.ob-step {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.ob-brand {
+  font-family: var(--display);
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.ob-skip {
+  justify-self: end;
+  -webkit-app-region: no-drag;
+}
+
+.ob-body {
+  flex: 1;
+  min-height: 520px;
+}
+
+/*
+  翻到下一屏：只有中间的正文淡入一次，报头和底栏原地硬切换字——
+  两屏骨架一样，硬切容易以为按钮没反应。第一屏首次出现时不播（那一刻启动画面正在揭开）。
+*/
+.ob-cover:not([data-screen='mic']) .ob-body[data-swapped] {
+  animation: mo-slide var(--mo-obslide) var(--mo-out);
+}
+
+/*
+  ── 上手流程的进场动效（设计稿 OnbMotion）──
+  只在介绍那几屏和上手引导里用。比平时多三样：上浮、依次出现、外圈扩散。
+  都带 backwards：轮到它之前先按在起始状态，播完不留痕迹。按钮从第一帧起就点得动。
+  「减少动态效果」下这些变量全是 0，直接到终态。
+*/
+
+/* 第一屏：启动画面还盖着时先按住（wait），它开始揭开才放（go） */
+.ob-main[data-enter='wait'] :is(.ob-title, .ob-art, .ob-step-item, .ob-primary) {
+  opacity: 0;
+}
+
+.ob-main[data-enter='go'] .ob-title {
+  animation: mo-rise var(--mo-obcalm) var(--mo-out) backwards;
+}
+
+/* 线稿：一段柔边从左扫到右，同时整体淡入。标题一动它就跟上 */
+.ob-main[data-enter='go'] .ob-art {
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 33%, transparent 66%);
+  mask-image: linear-gradient(90deg, #000 0, #000 33%, transparent 66%);
+  -webkit-mask-size: 300% 100%;
+  mask-size: 300% 100%;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  animation: mo-draw var(--mo-obdraw) var(--mo-inout) calc(var(--mo-obcalmgap) * 1) backwards;
+}
+
+.ob-main[data-enter='go'] .ob-step-item {
+  animation: mo-rise var(--mo-obcalm) var(--mo-out) calc(var(--mo-obcalmgap) * 4) backwards;
+}
+
+.ob-main[data-enter='go'] .ob-step-item:nth-child(2) {
+  animation-delay: calc(var(--mo-obcalmgap) * 5);
+}
+
+.ob-main[data-enter='go'] .ob-step-item:nth-child(3) {
+  animation-delay: calc(var(--mo-obcalmgap) * 6);
+}
+
+.ob-main[data-enter='go'] .ob-primary {
+  animation: mo-appear var(--mo-obcalm) var(--mo-out) calc(var(--mo-obcalmgap) * 8) backwards;
+}
+
+/* 麦克风那一屏：标题滑进来，三条理由依次浮上来，示意框最后淡入，「允许」外圈扩散两下 */
+.ob-cover[data-screen='mic'] .ob-body[data-swapped] :is(.ob-title, .ob-lead) {
+  animation: mo-slide var(--mo-obslide) var(--mo-out) backwards;
+}
+
+.ob-cover[data-screen='mic'] .ob-body[data-swapped] .ob-fact {
+  animation: mo-rise var(--mo-obin) var(--mo-out) calc(var(--mo-obgap) * 2) backwards;
+}
+
+.ob-cover[data-screen='mic'] .ob-body[data-swapped] .ob-fact:nth-child(2) {
+  animation-delay: calc(var(--mo-obgap) * 3);
+}
+
+.ob-cover[data-screen='mic'] .ob-body[data-swapped] .ob-fact:nth-child(3) {
+  animation-delay: calc(var(--mo-obgap) * 4);
+}
+
+.ob-cover[data-screen='mic'] .ob-body[data-swapped] .ob-mock {
+  animation: mo-appear var(--mo-obin) var(--mo-out) calc(var(--mo-obgap) * 5) backwards;
+}
+
+@keyframes ob-pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--text) 55%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+
+.ob-cover[data-screen='mic'] .ob-mock .allow {
+  animation: ob-pulse var(--mo-obpulse) var(--mo-out) calc(var(--mo-obgap) * 10) 2;
+}
+
+.ob-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 42px;
+  font-weight: 300;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+
+.ob-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.ob-tool {
+  flex: 1 1 220px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.ob-tool.ready {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--good-strong);
+}
+
+.ob-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* 每屏唯一的主要按钮，比应用里的大一号（设计稿：48 高、15px 字） */
+.ep-btn.ob-primary {
+  height: 48px;
+  padding: 0 30px;
+  font-size: 15px;
+}
+
+/* ---- 第 1 屏：怎么用 ---- */
+
+.ob-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ob-art {
+  display: block;
+  align-self: center;
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+}
+
+.ob-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--text);
+}
+
+.ob-step-item {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ob-step-item + .ob-step-item {
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+
+.ob-step-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.ob-step-head strong {
+  font-size: 18px;
+}
+
+.ob-step-no {
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 300;
+  line-height: 1;
+}
+
+/* 设计稿的正文灰（#333333），index.css 里它叫 --primary-hover，同一个值 */
+.ob-step-text {
+  color: var(--primary-hover);
+}
+
+/* ---- 第 2 屏：麦克风 ---- */
+
+.ob-mic {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 32px 56px;
+}
+
+.ob-mic-why {
+  flex: 1 1 420px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ob-lead {
+  margin: 0;
+  max-width: 30em;
+  font-family: var(--serif);
+  font-size: 19px;
+  line-height: 1.6;
+  color: var(--primary-hover);
+}
+
+.ob-facts {
+  display: flex;
+  flex-direction: column;
+}
+
+.ob-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ob-fact:first-child {
+  border-top-color: var(--text);
+}
+
+.ob-fact span,
+.ob-muted {
+  color: var(--muted);
+}
+
+.ob-mic-side {
+  flex: 0 1 380px;
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 6px;
+}
+
+/*
+  系统授权框关掉、结果回来：右栏整块淡入一次，把刚从系统框上移开的视线带回来。
+  允许和拒绝是同一个动作。选择器在去掉 ob-mock 那一刻才命中，不用重挂载
+*/
+.ob-mic-side:not(.ob-mock) {
+  animation: mo-appear var(--mo-slow) var(--mo-out);
+}
+
+/* 请求之前：系统授权框的示意图 */
+.ob-mock {
+  gap: 10px;
+  padding-top: 0;
+}
+
+.ob-mock-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface-sunken);
+}
+
+.ob-mock-dialog strong {
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.ob-mock-dialog > span {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.ob-mock-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.ob-mock-buttons span {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  /* 设计稿 #c4c4c4，index.css 里同一个值叫 --mask-active */
+  border: 1px solid var(--mask-active);
+  border-radius: 3px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.ob-mock-buttons .allow {
+  border: 2px solid var(--text);
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* 手写体的一句批注。都是 macOS 自带的字体，不联网 */
+.ob-mock-note {
+  font-family: 'Hannotate SC', 'HanziPen SC', 'Bradley Hand', cursive;
+  font-size: 17px;
+  text-align: right;
+}
+
+/* 允许 / 拒绝之后右边那一栏的标题：图标 + 一句话 */
+.ob-mic-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.ob-mic-state.ok {
+  color: var(--good-strong);
+}
+
+/* 允许之后：对勾从左到右画出来 */
+.ob-mic-state.ok svg {
+  animation: mo-wipe var(--mo-obin) var(--mo-out);
+}
+
+/* 第一次真的听到声音：小标题换成绿色的「听到了」 */
+.ob-mic-test .ep-label[data-heard='true'] {
+  color: var(--good-strong);
+  animation: mo-swap var(--mo-fast) var(--mo-out);
+}
+
+.ob-mic-test {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-top: 2px solid var(--text);
+}
+
+.ob-meter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+}
+
+.ob-meter span {
+  width: 6px;
+  border-radius: 3px;
+  background: var(--text);
+  /* 高度线性跟到新的音量（采样间隔 90ms，补间比它短一点）。「减少动态效果」下直接跳，条照样跟着声音变 */
+  transition: height var(--mo-meter) linear;
+}
+
+.ob-mic-test-note {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.ob-mic-help {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 0 0;
+  border-top: 2px solid var(--text);
+}
+
+.ob-mic-help ol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 1.3em;
+  color: var(--primary-hover);
+}
+
+.ob-mic-help .ep-btn {
+  align-self: flex-start;
+}
+
+/* ───────────────────────── 上手引导 ───────────────────────── */
+
+/* 这一步要按的那个按钮：外面一圈白、再一圈墨色（设计稿 Guide1～4） */
+.ep-btn.ob-target {
+  box-shadow:
+    0 0 0 3px var(--bg),
+    0 0 0 6px var(--text);
+}
+
+/*
+  小三角指过来的那一刻，环外面再扩散两下就停：告诉用户"按这个"。
+  同一个按钮连着两步时不重播（类没变）。停着不动 6 秒由 GuideBanner 挂一次 data-nudge，再播一遍，之后不再催。
+*/
+@keyframes ob-ring {
+  from {
+    box-shadow:
+      0 0 0 3px var(--bg),
+      0 0 0 6px var(--text),
+      0 0 0 6px color-mix(in srgb, var(--text) 55%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 3px var(--bg),
+      0 0 0 6px var(--text),
+      0 0 0 18px transparent;
+  }
+}
+
+@keyframes ob-ring-again {
+  from {
+    box-shadow:
+      0 0 0 3px var(--bg),
+      0 0 0 6px var(--text),
+      0 0 0 6px color-mix(in srgb, var(--text) 55%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 3px var(--bg),
+      0 0 0 6px var(--text),
+      0 0 0 18px transparent;
+  }
+}
+
+.ep-btn.ob-target {
+  animation: ob-ring var(--mo-obpulse) var(--mo-out) 2;
+}
+
+.ep-btn.ob-target[data-nudge] {
+  animation-name: ob-ring-again;
+}
+
+/* 键盘焦点框画在环的外面：叠在环上的话，键盘用户看不出焦点在不在这个按钮上 */
+.ep-btn.ob-target:focus-visible {
+  outline-offset: 8px;
+}
+
+/* 没有麦克风时控制区多出来的那一行（设计稿 GuideNoMic） */
+.ob-nomic-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.ob-banner {
+  /* 横幅出现时浮上来一次（换步不重挂载，不重播） */
+  animation: mo-rise var(--mo-obin) var(--mo-out);
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-top: 6px;
+  padding: 14px 16px;
+  background: var(--text);
+  color: var(--on-primary);
+}
+
+/* 指着按钮的小三角。横向位置由 GuideBanner 量出来（按钮的正中） */
+.ob-banner-arrow {
+  position: absolute;
+  top: -8px;
+  width: 0;
+  height: 0;
+  margin-left: -8px;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-bottom: 8px solid var(--text);
+  /*
+    换步时从刚按过的那个按钮滑到下一个要按的按钮：引导换步时唯一在动的东西。
+    首次出现是新节点，不滑；拖窗口缩放期间横幅带 data-resizing，直接跟手
+  */
+  transition: left var(--mo-slow) var(--mo-inout);
+}
+
+.ob-banner[data-resizing] .ob-banner-arrow {
+  transition: none;
+}
+
+/*
+  小三角不动的那几次换步（同一个按钮连着两步、没有要指的按钮、完成）：文字换一下，
+  不然会以为还是上一步的说明。墨底白字从 0 起会有一瞬间空横幅，所以从 0.35 起
+*/
+.ob-banner [data-swap] {
+  animation: mo-swap var(--mo-fast) var(--mo-out);
+}
+
+.ob-banner-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.ob-banner-text {
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ob-banner-text strong {
+  font-size: 16px;
+}
+
+/* 墨底上的次要文字。设计稿 #dfdfdf，和 --line 是同一个值 */
+.ob-banner-body {
+  color: var(--line);
+}
+
+.ob-banner-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--on-primary);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.ob-banner-link:hover {
+  color: var(--line);
+}
+
+.ob-banner-link:focus-visible,
+.ob-banner-btn:focus-visible {
+  outline: 2px solid var(--on-primary);
+  outline-offset: 2px;
+}
+
+/* 字幕还在路上时的那一条：和右栏的进度是并排的两件事，离视频留一点距离 */
+.ob-banner-loading {
+  margin-top: 0;
+}
+
+/* 完成（设计稿 Guide5）：竖排，两个按钮 */
+.ob-banner-done {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.ob-banner-done-title {
+  font-size: 20px;
+}
+
+/* 「听一句，读一句，回放对比。」三段依次亮起来（--i 是第几段，由 GuideBanner 写在行内） */
+.ob-banner-done-title .ob-lit {
+  animation: mo-swap var(--mo-slow) var(--mo-out) calc(var(--mo-obgap) * 3 * var(--i)) backwards;
+}
+
+.ob-banner-done .ob-banner-actions {
+  animation: mo-appear var(--mo-obin) var(--mo-out) calc(var(--mo-obgap) * 10) backwards;
+}
+
+.ob-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.ob-banner-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--on-primary);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--on-primary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ob-banner-btn:hover {
+  background: var(--primary-hover);
+}
+
+.ob-banner-btn.solid {
+  padding: 0 24px;
+  background: var(--on-primary);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.ob-banner-btn.solid:hover {
+  border-color: var(--line);
+  background: var(--line);
+}
+
+/* ───────────────────────── 「要跳过吗」确认框 ───────────────────────── */
+
+.modal.ob-confirm {
+  padding: 20px;
+  font-size: 14px;
+}
+
+.ob-confirm .modal-actions .ep-btn {
+  flex: 1;
+}

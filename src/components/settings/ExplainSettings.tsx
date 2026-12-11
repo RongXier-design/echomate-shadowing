@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
+import { SettingRow } from './SettingRow'
 
 /**
- * AI 解词记录（v2.1-M3-5，TDD §6.5 / §6.8）。
+ * AI 解词记录（v2.1-M3-5，TDD §6.5 / §6.8）。v2.2 的设计稿里没有画这一行，功能保留。
  *
- * ## 为什么要有「清除」这颗按钮
+ * ## 为什么要有「清除」
  *
  * 讲解是**按词缓存**的（`ai_explains`，§6.4）：同一个词第二次查不花钱。
  * 好处是省钱，代价是用户失去了"重新来一篇"的掌控感——而讲解是花钱生成的，
- * 这件事必须有一个出口。单个词的出口是卡片上的「重新解词」，
- * 整体的出口就是这一组。
+ * 这件事必须有一个出口。单个词的出口是卡片上的「重新解词」，整体的出口就是这一行。
  *
  * ## ⚠️⚠️ 文案必须说清"不动生词本"
  *
@@ -20,8 +20,7 @@ import { useEffect, useState } from 'react'
  * ## 二次确认用就地两步，不用系统弹窗
  *
  * `window.confirm` / 原生 dialog 会阻塞整个渲染进程，e2e 里一旦弹出来
- * 后面所有操作都收不到。沿用录音那一组的就地确认（见 RecordSettings）：
- * 同一套交互，用户认得。
+ * 后面所有操作都收不到。沿用录音那一行的就地确认：同一套交互，用户认得。
  */
 export function ExplainSettings() {
   const [count, setCount] = useState<number | null>(null)
@@ -34,7 +33,7 @@ export function ExplainSettings() {
     void window.api.countExplains().then(setCount)
   }
 
-  // 只读、不写（同 RecordSettings 第 1 条）
+  // 只读、不写（同 RecordSettings）
   useEffect(load, [])
 
   const clear = async () => {
@@ -55,51 +54,40 @@ export function ExplainSettings() {
   }
 
   return (
-    <section className="settings-group" data-testid="explain-settings" data-count={count ?? ''}>
-      <h3>AI 解词记录</h3>
-
-      <p className="muted hint" data-testid="explain-cache-hint">
-        {/*
-          ⚠️ 整句中文不许跨行写（和 RecordSettings 里那条注释同一回事）：
-          JSX 里**文本节点中间**的换行会渲染成一个半角空格，而 toContainText
-          会归一化空白、断言抓不到——改这几句之后要截图自己看
-          （记忆点：界面文案的缺陷断言抓不到）。
-        */}
-        同一个词第二次解词<strong>不再花钱</strong>，讲解会存在本机。想让 AI 重新讲一遍，可以在卡片上点「重新解词」，或者在这里把全部记录清掉。
-      </p>
-
-      <div className="row" data-testid="explain-cache-usage">
-        <span className="knob-label">已缓存</span>
-        <span>{count === null ? '读取中…' : `${count} 条讲解`}</span>
-        <button
-          type="button"
-          className="badge danger"
-          data-testid="explain-clear"
-          disabled={busy || count === null || count === 0}
-          onClick={() => setConfirming(true)}
-        >
-          清除全部 AI 解词记录
-        </button>
-      </div>
+    <SettingRow
+      testId="explain-settings"
+      title="AI 解词记录"
+      desc={
+        <>
+          {/* ⚠️ 整句中文不许跨行写（理由见 RecordSettings 里那条注释） */}
+          同一个词第二次解词不再花钱，讲解存在本机。已缓存 <span data-testid="explain-cache-usage">{count === null ? '读取中…' : `${count} 条讲解`}</span>。
+        </>
+      }
+      attrs={{ 'data-count': count ?? '' }}
+    >
+      <button
+        type="button"
+        className="text-btn danger"
+        data-testid="explain-clear"
+        disabled={busy || count === null || count === 0}
+        onClick={() => setConfirming(true)}
+      >
+        清除全部记录
+      </button>
 
       {confirming && (
-        <div
-          className="confirm inline"
-          data-testid="explain-confirm"
-          role="dialog"
-          aria-modal="true"
-        >
+        <div className="confirm inline setting-wide" data-testid="explain-confirm" role="dialog" aria-modal="true">
           <p data-testid="explain-confirm-text">
             清除全部 {count} 条讲解缓存？之后再查这些词会<strong>重新花钱生成</strong>。
           </p>
           {/*
-            ⚠️⚠️ 这一句是这一组里最要紧的一行字（见文件头）。
+            ⚠️⚠️ 这一句是这一行里最要紧的字（见文件头）。
             用户赌的是自己的生词本，而答案是"一个字都不会动"——说清楚他才敢点。
           */}
-          <p className="muted hint" data-testid="explain-confirm-vocab-safe">
+          <p data-testid="explain-confirm-vocab-safe">
             生词本不受影响：已经收藏的词，讲解是收藏时单独存下来的一份，<strong>不会被清掉</strong>。
           </p>
-          <span className="row">
+          <span className="setting-actions">
             <button
               type="button"
               className="badge"
@@ -122,10 +110,10 @@ export function ExplainSettings() {
       )}
 
       {cleared !== null && !confirming && (
-        <p className="ok-line" data-testid="explain-cleared" role="status">
+        <p className="ok-line setting-wide" data-testid="explain-cleared" role="status">
           已清除 {cleared} 条讲解缓存，生词本里的讲解没有变动。
         </p>
       )}
-    </section>
+    </SettingRow>
   )
 }

@@ -226,18 +226,18 @@ describe('createCheckinStore：跨午夜重算窗口（syncDay）', () => {
 describe('清零的文案（§9.0 决定 D / 决定 12）', () => {
   it('确认框和决定 D 逐字一致（有目标）', () => {
     expect(clearConfirmText({ days: 7, ms: 250 * MIN, goalMs: 30 * MIN })).toBe(
-      '将清除 7 天、共 4 小时 10 分钟的学习记录，不可恢复。今日目标（30 分钟）会保留。',
+      '将清除 7 天、共 4 小时 10 分钟的学习记录，不可恢复。每日目标（30 分钟）会保留。',
     )
   })
 
-  it('没设目标：后半句换成「今日目标设置不受影响。」', () => {
+  it('没设目标：后半句换成「每日目标设置不受影响。」', () => {
     expect(clearConfirmText({ days: 2, ms: 25 * MIN, goalMs: 0 })).toBe(
-      '将清除 2 天、共 25 分钟的学习记录，不可恢复。今日目标设置不受影响。',
+      '将清除 2 天、共 25 分钟的学习记录，不可恢复。每日目标设置不受影响。',
     )
   })
 
   it('目标的写法同顶栏：60 分钟写「60 分钟」，不写「1 小时」', () => {
-    expect(clearConfirmText({ days: 1, ms: MIN, goalMs: 60 * MIN })).toContain('今日目标（60 分钟）会保留。')
+    expect(clearConfirmText({ days: 1, ms: MIN, goalMs: 60 * MIN })).toContain('每日目标（60 分钟）会保留。')
   })
 
   /** 2026-12-02 Xixi 定：数字开头的留空格，「不到 1 分钟」紧贴「共」 */
@@ -247,7 +247,7 @@ describe('清零的文案（§9.0 决定 D / 决定 12）', () => {
     expect(totalPhrase(MIN)).toBe('共 1 分钟')
     expect(totalPhrase(60 * MIN)).toBe('共 1 小时')
     expect(clearConfirmText({ days: 1, ms: 1_500, goalMs: 0 })).toBe(
-      '将清除 1 天、共不到 1 分钟的学习记录，不可恢复。今日目标设置不受影响。',
+      '将清除 1 天、共不到 1 分钟的学习记录，不可恢复。每日目标设置不受影响。',
     )
     expect(clearedText({ days: 1, ms: 1_500 })).toBe('已清除 1 天、共不到 1 分钟。')
   })

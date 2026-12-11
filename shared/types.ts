@@ -45,26 +45,6 @@ export interface ShadowConfig {
 }
 
 /**
- * VAD 自动跟读参数（v1 TDD §3.4）。
- *
- * **刻意不进断句指纹**（`shadowSignature` 只认 pauseMs）：这几个值只影响
- * "什么时候自动续播"，一个字都不会改变句子怎么切。混进指纹的后果是
- * 调一下灵敏度就把所有视频重切一遍——白算一次，还让人以为断句变了。
- *
- * 默认值、上下限、清洗和到 vad-web 参数的映射都在 shared/vad-config.ts。
- */
-export interface ShadowVadConfig {
-  /** 自动跟读总开关。默认关——开了才会请求麦克风 */
-  enabled: boolean
-  /** 从"停止说话"到"自动续播"的**总**时长（含 vad-web 自己的宽限期） */
-  silenceMs: number
-  /** 等用户开口的上限；超了就退回手动，不无限等下去 */
-  speechTimeoutMs: number
-  /** 0~100，越大越容易把声音判成人声。映射到 vad-web 的两个阈值 */
-  sensitivity: number
-}
-
-/**
  * 字幕遮盖模式（v2-M2 §4B.1）。
  *
  * · `none`   不遮盖——全文正常显示，等同 v1 行为
@@ -76,9 +56,7 @@ export type MaskMode = 'none' | 'all' | 'reveal'
 /**
  * 遮盖设置。默认值、可选项、清洗都在 shared/mask-config.ts，主/渲染共用。
  *
- * **随机种子不在这里**：它每次"选择"都重新生成、从不落库（§4B.2），
- * 只活在渲染进程的内存里。存下来的话，重开应用会看到和上次一模一样的
- * 挖空位置——那正是"每次选择都重新洗牌"要避免的。
+ * 只有模式和比例两项：遮哪几个词由它们和视频本身算出来（shared/mask.ts），没有别的状态要存。
  */
 export interface MaskConfig {
   mode: MaskMode
@@ -89,31 +67,31 @@ export interface MaskConfig {
 /**
  * `shadow:getConfig` / `shadow:setConfig` 的载荷。
  *
- * **是 ShadowConfig 的超集，不是替代**——v1 不新增 IPC channel（§5），
- * VAD 参数就挂在这条已有的通道上多带一个字段。
+ * **是 ShadowConfig 的超集，不是替代**——不新增 IPC channel（§5），
+ * 别的设置就挂在这条已有的通道上多带一个字段。
  * 老形状 `{ pauseMs }` 原样还在，读它的地方一行都不用改。
  *
  * v2-M2 的遮盖设置按同一条路加了 `mask`（TDD §10：**不新开 channel**）。
  */
 export interface ShadowSettings extends ShadowConfig {
-  vad: ShadowVadConfig
   mask: MaskConfig
   /** v2-M4 跟读录音（§6）。同样不新开 channel，挂在这条通道上 */
   record: RecordConfig
-  /** v2-M5 要记住的界面状态（§7.3）。同样不新开 channel */
-  ui: UiConfig
+  /** 播放选项（跟读控制的「播放选项」浮层）。同样不新开 channel */
+  play: PlayOptions
 }
 
 /**
- * 界面状态里需要记住的那一点点（v2-M5 §7.3）。
- *
- * 默认值与清洗在 shared/ui-config.ts，主 / 渲染共用同一份。
- * **自动收起不在这里**——它是从窗口宽度推出来的，存了就等于
- * 把窗口拖窄一次替用户改掉了偏好（理由写在 ui-config.ts）。
+ * 播放选项：单句循环、每句播完停下、速度。
+ * 默认值、清洗、两个开关怎么组合都在 shared/play-options.ts，主/渲染共用。
  */
-export interface UiConfig {
-  /** 用户**手动**收起了视频库 */
-  libraryCollapsed: boolean
+export interface PlayOptions {
+  /** 单句循环：这一句之后接的还是这一句 */
+  loop: boolean
+  /** 每句播完停下等用户 */
+  pauseAtEnd: boolean
+  /** 播放速度，0.75 / 1 / 1.25 三档之一 */
+  rate: number
 }
 
 /**
@@ -121,14 +99,9 @@ export interface UiConfig {
  *
  * 默认值、档位与清洗在 shared/record-config.ts，主/渲染共用同一份。
  *
- * **为什么和 VAD 分开成两个开关**：它们要的东西不一样。自动跟读要的是
- * "听到你读完就替你按继续"，录音要的是"把你读的存下来"。只开录音
- * （手动跟读也录，§6.1）是一个明确支持的组合，所以不能共用一个 enabled。
- * 两者都要麦克风，这件事由接线层统一处理（§6.2 最后一条）。
+ * 只剩上限一项：录音由用户在跟读时按回车开始和结束（v2.2），没有"开着就每句都录"的开关。
  */
 export interface RecordConfig {
-  /** 录音总开关。**默认关**（§6.5：开了才会往磁盘上写东西） */
-  enabled: boolean
   /**
    * 录音允许占用的最大字节数。**0 = 不限**（§6.7）。
    *
@@ -143,14 +116,13 @@ export interface RecordConfig {
  *
  * 为什么不是整个对象：设置页"打开时不往库里写东西"是一条被 E2E 钉住的约束
  * （写了就再也分不出"用户从没碰过这个旋钮"和"用户手动选了默认值"）。
- * 拖断句滑块只该落 `shadow.pauseMs` 一行，不该顺手把四个 VAD 键也写进去。
+ * 拖断句滑块只该落 `shadow.pauseMs` 一行，不该顺手把别的键也写进去。
  */
 export interface ShadowSettingsPatch {
   pauseMs?: number
-  vad?: Partial<ShadowVadConfig>
   mask?: Partial<MaskConfig>
   record?: Partial<RecordConfig>
-  ui?: Partial<UiConfig>
+  play?: Partial<PlayOptions>
 }
 
 /**
@@ -249,6 +221,14 @@ export interface VideoSummary {
    * 删除确认框要用它说出"生词保留，但回到原句要重新联网抓字幕"。
    */
   vocabCount: number
+  /**
+   * 这份缓存用的是哪种字幕。首屏「最近练过」据此标出"人工字幕"还是
+   * "自动字幕，断句可能不准"——下次一眼看得出哪些视频的断句可靠。
+   * 老库里这一列可能是 NULL。
+   */
+  captionSource: 'manual' | 'auto' | null
+  /** 切成了多少句。0 = 不知道（老库里没存跟读单元） */
+  unitCount: number
 }
 
 /**
@@ -373,6 +353,11 @@ export type CaptionsResponse =
 export type AppErrorCode =
   | 'NO_CAPTIONS'
   | 'VIDEO_RESTRICTED'
+  /**
+   * 视频不存在 / 已被删除。从 `VIDEO_RESTRICTED` 里分出来（**只加不改**）：
+   * 那个是"要登录才能看"，这个是"根本没有"——界面上是两句不同的话（设计稿 Errors）。
+   */
+  | 'VIDEO_UNAVAILABLE'
   | 'NETWORK'
   | 'YTDLP_OUTDATED'
   | 'BAD_URL'
@@ -423,6 +408,19 @@ export type AppErrorCode =
    * 再等一个 90 秒、模型再推理一遍要不要，由用户点「重新生成」决定。
    */
   | 'LLM_THINKING_TIMEOUT'
+  // ↓ 钥匙串（存着的 API key 要从 macOS 钥匙串取钥匙才解得开）。**只加不改**
+  /**
+   * 要用存着的 key，但这一版应用还没访问过钥匙串、用户也还没看过说明。
+   * **不是故障**：主进程此时一下都没碰钥匙串，等界面说明完、用户点了继续再来。
+   * 做成错误码而不是让界面自己先查一遍，是因为只有主进程知道这次会不会真的用到 key
+   * （命中讲解缓存、用的是环境变量里的 key 时根本不需要说明）。
+   */
+  | 'KEYCHAIN_CONSENT'
+  /**
+   * 钥匙串没放行（用户在系统对话框里点了拒绝），或者密文解不开（换了机器、条目没了）。
+   * 和 `NO_LLM_KEY` 分开：那个要去设置里填，这个多半只要再试一次并点「始终允许」。
+   */
+  | 'KEYCHAIN_DENIED'
   // ↓ v2-M4 跟读录音（§6）。**只加不改**，老的码一个字没动
   /**
    * 录音已达到空间上限，这一句没存（§6.7）。
@@ -537,8 +535,15 @@ export interface LlmSettings {
 export interface LlmSettingsView extends LlmSettings {
   /** key 从哪儿来：本机加密存储 / 环境变量 / 还没配 */
   keySource: 'stored' | 'env' | 'none'
-  /** safeStorage 是否可用。不可用时拒绝落盘，只能走环境变量 */
-  secureStorage: boolean
+  /**
+   * 下一次访问钥匙串之前，界面要不要先说明「系统会问一次登录密码」。
+   *
+   * true = 这一版应用还没成功访问过钥匙串（从没存过 key，或者刚更新过应用）。
+   * ⚠️ 这个值是主进程**看磁盘上的记录**算的，算它本身不碰钥匙串——
+   * 原来这里是 `secureStorage`（问 safeStorage 可不可用），而那一问在 macOS 上
+   * 就会弹钥匙串的框：没配过 AI 的人一打开设置就被要密码。存不进去现在由保存那一下如实报错。
+   */
+  keychainNotice: boolean
 }
 
 export type LookupKind = 'word' | 'phrase' | 'sentence'

@@ -1,21 +1,20 @@
 import { sanitizeAboutMe } from '@shared/about-me'
 import { DEFAULT_REVIEW_CONFIG, paceOf } from '@shared/review'
+import { TIP_IDS, type TipId, type TipsSeen } from '@shared/tips'
 import { sanitizeMaskConfig } from '@shared/mask-config'
+import { sanitizePlayOptions } from '@shared/play-options'
 import { sanitizeRecordConfig } from '@shared/record-config'
 import { sanitizeStudyGoalMs } from '@shared/study-config'
 import { sanitizeShadowConfig } from '@shared/shadow-config'
-import { sanitizeUiConfig } from '@shared/ui-config'
-import { sanitizeVadConfig } from '@shared/vad-config'
 import type {
   LlmSettings,
   MaskConfig,
+  PlayOptions,
   RecordConfig,
   ReviewConfig,
   ShadowConfig,
   ShadowSettings,
   ShadowSettingsPatch,
-  ShadowVadConfig,
-  UiConfig,
 } from '@shared/types'
 import { isProviderKind } from './llm/config'
 import type { Db } from './db'
@@ -34,27 +33,21 @@ const KEYS = {
   reviewPace: 'review.pace',
   reviewDailyLimit: 'review.dailyLimit',
   shadowPauseMs: 'shadow.pauseMs',
-  // v1-M5 自动跟读。不新增表、不新增 channel——settings 本来就是 key-value
-  vadEnabled: 'shadow.vad.enabled',
-  vadSilenceMs: 'shadow.vad.silenceMs',
-  vadSpeechTimeoutMs: 'shadow.vad.speechTimeoutMs',
-  vadSensitivity: 'shadow.vad.sensitivity',
   // v2-M2 字幕遮盖。同样不新增表、不新增 channel。
-  // **种子不在这里**：每次选择都重新生成，存下来就不叫"重新洗牌"了（§4B.2）
+  // 只有模式和比例两项：v2.2 起遮的是固定的难词，没有随机种子（见 shared/mask.ts）
   maskMode: 'shadow.mask.mode',
   maskRatio: 'shadow.mask.ratio',
   // v2-M3 学习计时器的今日目标。0 / 没存过 = 不设目标（§5.4）。
   // **只有目标进这张表**：今天累计在 study_days 表里，
   // 而"在不在计时"根本不落库（退出后下次打开一律是暂停，§5.2）
   studyGoalMs: 'study.timer.goalMs',
-  // v2-M4 跟读录音（§6.1 / §6.7）。同样不新增表、不新增 channel。
-  // **"停止保存"那个状态不在这里**：它是 占用 ≥ 上限 推出来的（§6.7），
-  // 存一个标志位就得在清理、改上限、重启三处记得同步它
-  recordEnabled: 'shadow.record.enabled',
+  // v2.2 达成目标时响不响一声。**默认关**：没存过 = 关，只有用户在设置页打开过才是 '1'
+  studyBeep: 'study.timer.beep',
   recordMaxBytes: 'shadow.record.maxBytes',
-  // v2-M5 界面状态。**只记手动收起**——自动收起是从窗口宽度推出来的，
-  // 存了就等于把窗口拖窄一次替用户改掉了偏好（理由见 shared/ui-config.ts）
-  libraryCollapsed: 'ui.library.collapsed',
+  // 播放选项（跟读控制的「播放选项」浮层）。开关存 '1' / '0'，速度存数字
+  playLoop: 'shadow.play.loop',
+  playPauseAtEnd: 'shadow.play.pauseAtEnd',
+  playRate: 'shadow.play.rate',
   /*
     ⚠️ 这里曾有 `dictOnlineAudio: 'dict.onlineAudio'`（v2.1-M2-5 在线真人发音），
     **v2.1-M7-5e 随功能一起删了**（ADR-8）。用过 2.1 开发版的库里可能还留着这个键，
@@ -73,6 +66,30 @@ const KEYS = {
     见 services/vocab.ts 的 `dropStaleCleanupNotice`。
   */
   cleanupNoticeAt: 'vocab.cleanupNoticeAt',
+  /*
+    钥匙串**上一次成功访问**时的应用版本号（不是密钥，也不含密钥的任何信息）。
+    和当前版本一致 = 系统已经放行过这一版，界面不用再提前说明；
+    没有这一行、或版本变了 = 下一次访问钥匙串前，界面要先说明系统会问什么。
+    记版本而不是记一个 '1'：没有开发者签名的应用每次更新后系统都会重新确认一次。
+  */
+  // 键名刻意不带 key / token / secret 字样：settings 表是明文的，有用例按键名扫这张表
+  keychainOkVersion: 'secureStore.okVersion',
+  /*
+    首次启动引导走完（或被跳过）的时刻，毫秒时间戳。没有这一行 = 还没走过，下次启动要出引导。
+    记时刻而不是记一个 '1'：排查"为什么这台机器没出引导"时，看得出是哪天走完的。
+  */
+  onboardingDoneAt: 'onboarding.doneAt',
+  /*
+    从菜单重看上手引导、而且示例视频是这一趟才进视频库的：'1'。没在重看 = 没有这一行。
+    重看结束时渲染层把示例视频拿掉、删掉这一行；中途关了窗口或退出应用，
+    下次开窗口时主进程看到这一行就替它收拾（见 ipc/onboarding.ts 的 cleanUpInterruptedReplay）。
+  */
+  onboardingReplaySample: 'onboarding.replaySample',
+  /*
+    用到时才出现的提示（shared/tips.ts）。每条一行：`tips.seen.lookup` / `tips.seen.listen`，
+    看过（点了「知道了」或者用过那个功能）= '1'，没看过 = 没有这一行。
+  */
+  tipSeenPrefix: 'tips.seen.',
 } as const
 
 function get(db: Db, key: string): string | null {
@@ -170,45 +187,12 @@ export function writeShadowConfig(db: Db, config: Partial<ShadowConfig>): Shadow
 }
 
 // ---------------------------------------------------------------------------
-// v1-M5 自动跟读（VAD）
-// ---------------------------------------------------------------------------
-
-/**
- * VAD 参数。和断句参数同住 settings 表、同走 `shadow:getConfig` 那条通道，
- * 但**读写分开两个函数**——原因见 ShadowSettingsPatch 的注释：
- * 拖断句滑块不该顺手把四个 VAD 键也写进库里。
- */
-export function readVadConfig(db: Db): ShadowVadConfig {
-  return sanitizeVadConfig({
-    enabled: get(db, KEYS.vadEnabled),
-    silenceMs: get(db, KEYS.vadSilenceMs),
-    speechTimeoutMs: get(db, KEYS.vadSpeechTimeoutMs),
-    sensitivity: get(db, KEYS.vadSensitivity),
-  })
-}
-
-/** 传进来的是**补丁**：没提到的字段保持库里原值，而不是被默认值刷掉 */
-export function writeVadConfig(db: Db, patch: Partial<ShadowVadConfig>): ShadowVadConfig {
-  const clean = sanitizeVadConfig({ ...readVadConfig(db), ...patch })
-  const tx = db.transaction(() => {
-    // 布尔存 '1'/'0' 而不是 'true'/'false'：这张表是明文 SQLite，
-    // 出问题时 SELECT 出来一眼能看懂，读的那侧两种写法都认（见 sanitizeVadConfig）
-    set(db, KEYS.vadEnabled, clean.enabled ? '1' : '0')
-    set(db, KEYS.vadSilenceMs, String(clean.silenceMs))
-    set(db, KEYS.vadSpeechTimeoutMs, String(clean.speechTimeoutMs))
-    set(db, KEYS.vadSensitivity, String(clean.sensitivity))
-  })
-  tx()
-  return clean
-}
-
-// ---------------------------------------------------------------------------
 // v2-M2 字幕遮盖
 // ---------------------------------------------------------------------------
 
 /**
- * 遮盖模式与比例。和 VAD 一样**读写分开两个函数**：
- * 切一下遮盖模式不该顺手把断句参数和四个 VAD 键也写进库里。
+ * 遮盖模式与比例。**读写分开两个函数**：
+ * 切一下遮盖模式不该顺手把断句参数也写进库里。
  */
 export function readMaskConfig(db: Db): MaskConfig {
   return sanitizeMaskConfig({
@@ -235,9 +219,9 @@ export function writeMaskConfig(db: Db, patch: Partial<MaskConfig>): MaskConfig 
 /**
  * 今日目标（毫秒）。0 = 不设目标。
  *
- * 和遮盖、VAD 一样**单独一组读写**，而且**不挂在 `shadow:getConfig` 上**
+ * 和遮盖一样**单独一组读写**，而且**不挂在 `shadow:getConfig` 上**
  * （§5.4）：计时器在 tab 栏所有页面都显示，不该为了读一个目标值
- * 去取一整份跟读配置；反过来，改一下目标也不该顺手落断句和 VAD 的键。
+ * 去取一整份跟读配置；反过来，改一下目标也不该顺手落断句的键。
  */
 export function readStudyGoalMs(db: Db): number {
   return sanitizeStudyGoalMs(get(db, KEYS.studyGoalMs))
@@ -250,17 +234,31 @@ export function writeStudyGoalMs(db: Db, raw: unknown): number {
   return clean
 }
 
+/**
+ * 达成目标时响不响一声（v2.2）。只认 `'1'` 是开：没存过、存坏了都当关——
+ * 一个坏值把提示音读成"开"，用户会在毫无准备时听到一声响。
+ */
+export function readStudyBeep(db: Db): boolean {
+  return get(db, KEYS.studyBeep) === '1'
+}
+
+/** 只认严格的 `true`（IPC 入参不可信）。返回落库后的值供界面回显 */
+export function writeStudyBeep(db: Db, raw: unknown): boolean {
+  const on = raw === true
+  set(db, KEYS.studyBeep, on ? '1' : '0')
+  return on
+}
+
 // ---------------------------------------------------------------------------
 // v2-M4 跟读录音
 // ---------------------------------------------------------------------------
 
 /**
- * 录音开关 + 空间上限。和 VAD、遮盖一样**读写分开两个函数**：
- * 开一下录音不该顺手把断句和四个 VAD 键也写进库里。
+ * 录音的空间上限（开关在 v2.2 去掉了）。和遮盖一样**读写分开两个函数**：
+ * 改一下上限不该顺手把断句的键也写进库里。
  */
 export function readRecordConfig(db: Db): RecordConfig {
   return sanitizeRecordConfig({
-    enabled: get(db, KEYS.recordEnabled),
     maxBytes: get(db, KEYS.recordMaxBytes),
   })
 }
@@ -269,8 +267,6 @@ export function readRecordConfig(db: Db): RecordConfig {
 export function writeRecordConfig(db: Db, patch: Partial<RecordConfig>): RecordConfig {
   const clean = sanitizeRecordConfig({ ...readRecordConfig(db), ...patch })
   const tx = db.transaction(() => {
-    // 布尔存 '1'/'0'，沿用 v1 约定（读的那侧两种写法都认）
-    set(db, KEYS.recordEnabled, clean.enabled ? '1' : '0')
     set(db, KEYS.recordMaxBytes, String(clean.maxBytes))
   })
   tx()
@@ -278,33 +274,37 @@ export function writeRecordConfig(db: Db, patch: Partial<RecordConfig>): RecordC
 }
 
 // ---------------------------------------------------------------------------
-// v2-M5 界面状态
+// 播放选项（单句循环 / 每句播完停下 / 速度）
 // ---------------------------------------------------------------------------
 
-/**
- * 视频库收起状态。和前面几组一样**读写分开两个函数**：
- * 收一下视频库不该顺手把断句、VAD、遮盖、录音的键都写进库里。
- */
-export function readUiConfig(db: Db): UiConfig {
-  return sanitizeUiConfig({ libraryCollapsed: get(db, KEYS.libraryCollapsed) })
+/** 老库里没有这三个键：读出来就是默认值（不循环、每句停、1×） */
+export function readPlayOptions(db: Db): PlayOptions {
+  return sanitizePlayOptions({
+    loop: get(db, KEYS.playLoop),
+    pauseAtEnd: get(db, KEYS.playPauseAtEnd),
+    rate: get(db, KEYS.playRate),
+  })
 }
 
 /** 传进来的是**补丁**：没提到的字段保持库里原值，而不是被默认值刷掉 */
-export function writeUiConfig(db: Db, patch: Partial<UiConfig>): UiConfig {
-  const clean = sanitizeUiConfig({ ...readUiConfig(db), ...patch })
-  // 布尔存 '1'/'0'，沿用 v1 约定（读的那侧两种写法都认）
-  set(db, KEYS.libraryCollapsed, clean.libraryCollapsed ? '1' : '0')
+export function writePlayOptions(db: Db, patch: Partial<PlayOptions>): PlayOptions {
+  const clean = sanitizePlayOptions({ ...readPlayOptions(db), ...patch })
+  const tx = db.transaction(() => {
+    set(db, KEYS.playLoop, clean.loop ? '1' : '0')
+    set(db, KEYS.playPauseAtEnd, clean.pauseAtEnd ? '1' : '0')
+    set(db, KEYS.playRate, String(clean.rate))
+  })
+  tx()
   return clean
 }
 
-/** `shadow:getConfig` 的完整视图：断句 + VAD + 遮盖 + 录音 + 界面 */
+/** `shadow:getConfig` 的完整视图：断句 + 遮盖 + 录音 + 播放选项 */
 export function readShadowSettings(db: Db): ShadowSettings {
   return {
     ...readShadowConfig(db),
-    vad: readVadConfig(db),
     mask: readMaskConfig(db),
     record: readRecordConfig(db),
-    ui: readUiConfig(db),
+    play: readPlayOptions(db),
   }
 }
 
@@ -313,15 +313,14 @@ export function readShadowSettings(db: Db): ShadowSettings {
  *
  * 这不是洁癖：设置页"一打开不往库里写东西"是被 E2E 钉住的约束
  * （写了就再也分不出"从没碰过"和"手动选了默认值"）。整份对象写下去的话，
- * 拖一下断句滑块会连带落四个 VAD 键，那条用例当场变红——而它是对的。
+ * 拖一下断句滑块会连带落遮盖和录音的键，那条用例当场变红——而它是对的。
  */
 export function writeShadowSettings(db: Db, patch: ShadowSettingsPatch): ShadowSettings {
   const tx = db.transaction(() => {
     if (patch.pauseMs !== undefined) writeShadowConfig(db, { pauseMs: patch.pauseMs })
-    if (patch.vad !== undefined) writeVadConfig(db, patch.vad)
     if (patch.mask !== undefined) writeMaskConfig(db, patch.mask)
     if (patch.record !== undefined) writeRecordConfig(db, patch.record)
-    if (patch.ui !== undefined) writeUiConfig(db, patch.ui)
+    if (patch.play !== undefined) writePlayOptions(db, patch.play)
   })
   tx()
   return readShadowSettings(db)
@@ -370,4 +369,54 @@ export function writeCleanupNoticeAt(db: Db, total: number): void {
 /** 作废：删掉这一行，而不是写空串（"没记过"只有一种样子） */
 export function clearCleanupNoticeAt(db: Db): void {
   db.prepare('DELETE FROM settings WHERE key = ?').run(KEYS.cleanupNoticeAt)
+}
+
+/** 钥匙串上一次成功访问时的应用版本；没成功过是 null */
+export function readKeychainOkVersion(db: Db): string | null {
+  return get(db, KEYS.keychainOkVersion)
+}
+
+export function writeKeychainOkVersion(db: Db, version: string): void {
+  set(db, KEYS.keychainOkVersion, version)
+}
+
+// ---------------------------------------------------------------------------
+// 首次启动引导
+// ---------------------------------------------------------------------------
+
+/** 引导走完（或跳过）了没有。只看这一行**在不在**，不解析它的值 */
+export function readOnboardingDone(db: Db): boolean {
+  return get(db, KEYS.onboardingDoneAt) !== null
+}
+
+/** 记下"引导已经走完"。重复调用不改第一次记下的时刻 */
+export function writeOnboardingDone(db: Db, now: number): void {
+  if (readOnboardingDone(db)) return
+  set(db, KEYS.onboardingDoneAt, String(Math.floor(now)))
+}
+
+/** 重看引导时示例视频是不是这一趟加进库的、还没收拾（见 KEYS.onboardingReplaySample） */
+export function readReplaySample(db: Db): boolean {
+  return get(db, KEYS.onboardingReplaySample) === '1'
+}
+
+export function writeReplaySample(db: Db, added: boolean): void {
+  if (added) set(db, KEYS.onboardingReplaySample, '1')
+  else db.prepare('DELETE FROM settings WHERE key = ?').run(KEYS.onboardingReplaySample)
+}
+
+// ---------------------------------------------------------------------------
+// 用到时才出现的提示（设计稿 Tips）
+// ---------------------------------------------------------------------------
+
+/** 每条提示看过没有。只认 `'1'`：没存过、存坏了都当没看过——多提示一次比永远不提示好 */
+export function readTipsSeen(db: Db): TipsSeen {
+  const seen = {} as TipsSeen
+  for (const id of TIP_IDS) seen[id] = get(db, KEYS.tipSeenPrefix + id) === '1'
+  return seen
+}
+
+/** 记下"这一条看过了"。只有这一个方向：提示没有"重新打开"的入口 */
+export function writeTipSeen(db: Db, id: TipId): void {
+  set(db, KEYS.tipSeenPrefix + id, '1')
 }

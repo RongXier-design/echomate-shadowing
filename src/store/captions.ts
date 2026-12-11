@@ -86,14 +86,9 @@ export const useCaptionsStore = create<CaptionsState>((set, get) => ({
     // 旧视频的单元边界要先清掉，否则新视频加载期间跟读会停在错误的位置
     usePlayerStore.getState().setUnits([])
     /**
-     * 重新打开视频 = 一次新的选择，遮盖重新洗牌（§4B.2）。
-     *
-     * 挂在这里而不是播放器的 load()：遮的是**字幕**，而"视频能播但没字幕"
-     * 和"换了一份字幕"都该重洗。重新加载同一个视频也算——
-     * 每次回来练都是新的一组洞，这正是 §4B.3 "关掉视频重新打开，
-     * 全部重新遮上，方便下次再练"要的效果。
+     * 重新打开视频**不换被遮的词**（v2.2）：遮哪几个只看视频和比例（shared/mask.ts）。
+     * 清的只是揭开记录。
      */
-    useMaskStore.getState().reshuffle()
     // 揭开记录跟着清空（§4B.3：关掉视频或重新打开，全部重新遮上，方便下次再练）。
     // 从视频库点开走的也是这条路（PlayPage 的 openVideo → fetchCaptions）
     useMaskStore.getState().clearRevealed()

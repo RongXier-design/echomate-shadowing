@@ -248,7 +248,7 @@ describe('错误', () => {
   it('start 回 ok:false（没配 key）→ 错误码留得住', async () => {
     startAiExplain.mockResolvedValue({
       ok: false,
-      error: { code: 'NO_LLM_KEY', message: 'AI 解词还没配好' },
+      error: { code: 'NO_LLM_KEY', message: 'AI 讲解还没配好' },
     })
     await useExplainStore.getState().start(WORD)
 

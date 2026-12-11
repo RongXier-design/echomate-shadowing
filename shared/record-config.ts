@@ -29,28 +29,10 @@ export const RECORD_MAX_BYTES_LABEL: Record<number, string> = {
 
 export const DEFAULT_RECORD_CONFIG: RecordConfig = {
   /**
-   * **默认关**（§6.5）。开着就会往磁盘上存你的声音，这种事必须用户自己点一下；
-   * 老用户升级后也是关的（老库没有这个键 → 读出默认值）。
-   */
-  enabled: false,
-  /**
    * 500MB —— 按 §6.4 的实测体积，WAV 约 32KB/秒，一句 5 秒约 160KB，
    * 500MB 大约是 3000 句跟读。足够练很久，又不至于某天发现应用悄悄吃了几个 G。
    */
   maxBytes: 500 * MB,
-}
-
-/**
- * settings 表里存的是字符串，`'0'` / `'false'` 都得当成关。
- * 直接 `Boolean('false')` 是 **true**——v1 TDD §4 那条坑，这里再踩一次不值得。
- */
-function toBool(raw: unknown, fallback: boolean): boolean {
-  if (typeof raw === 'boolean') return raw
-  if (raw === null || raw === undefined || raw === '') return fallback
-  const s = String(raw).trim().toLowerCase()
-  if (s === '1' || s === 'true') return true
-  if (s === '0' || s === 'false') return false
-  return fallback
 }
 
 /**
@@ -87,7 +69,6 @@ export function sanitizeRecordConfig(
   raw: Partial<Record<keyof RecordConfig, unknown>>,
 ): RecordConfig {
   return {
-    enabled: toBool(raw.enabled, DEFAULT_RECORD_CONFIG.enabled),
     maxBytes: sanitizeRecordMaxBytes(raw.maxBytes),
   }
 }

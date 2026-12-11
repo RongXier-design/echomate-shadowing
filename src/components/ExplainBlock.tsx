@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { originNotice, splitBold, waitNotice } from '@shared/explain-notice'
 import { useExplainStore } from '../store/explain'
 import { useUiStore } from '../store/ui'
+import { KeychainNotice } from './KeychainNotice'
+import { StatusNote } from './StatusNote'
 
 /**
  * 查词卡片上的「AI 讲解」那一块（v2.1-M3-4，TDD §6.7）。
@@ -42,6 +44,7 @@ export function ExplainBlock({ currentVideoId, onStart }: ExplainBlockProps) {
   const lastChunkAt = useExplainStore((s) => s.lastChunkAt)
   const thinking = useExplainStore((s) => s.thinking)
   const cancel = useExplainStore((s) => s.cancel)
+  const reset = useExplainStore((s) => s.reset)
   const openSettings = useUiStore((s) => s.openSettings)
 
   /*
@@ -57,6 +60,26 @@ export function ExplainBlock({ currentVideoId, onStart }: ExplainBlockProps) {
   }, [status])
 
   if (status === 'idle') return null
+
+  /*
+    要用存着的密钥、而这一版应用还没访问过钥匙串：主进程一下都没碰钥匙串就回了
+    `KEYCHAIN_CONSENT`。这不是出错，是「先说明再继续」（设计稿 Keychain.dc.html 右栏）：
+    整块只显示说明，不套红色的错误框。
+      · 继续 → 告诉主进程用户同意了，再原样发起一次（不带 refresh：没生成过，谈不上重新）；
+      · 这次不用 → 讲解区收起，词典内容照旧，「AI 讲解」按钮还在，想用随时再点。
+  */
+  if (status === 'error' && error?.code === 'KEYCHAIN_CONSENT') {
+    return (
+      <section className="explain" data-testid="explain" data-status="keychain">
+        <KeychainNotice
+          kind="use"
+          continueLabel="继续，用 AI 讲解"
+          onContinue={() => void window.api.keychainConsent().then(() => onStart(false))}
+          onSkip={reset}
+        />
+      </section>
+    )
+  }
 
   const stall =
     status === 'streaming' ? waitNotice(Date.now() - lastChunkAt, { thinking, hasText: text.length > 0 }) : null
@@ -78,7 +101,7 @@ export function ExplainBlock({ currentVideoId, onStart }: ExplainBlockProps) {
       )}
 
       {/*
-        「这段讲解来自视频《XXX》中的这句：……」+ 就近的「针对当前视频重新解词」。
+        「这段讲解来自视频《XXX》中的这句：……」+ 就近的「针对当前视频重新讲解」。
 
         ⚠️ **同一个视频命中时整句不显示**（Xixi 2026-11-06 定）：在同一个视频里
         反复查同一个词是最常见的情形，每次都提示一句"来自视频《你正在看的这个》"
@@ -102,7 +125,7 @@ export function ExplainBlock({ currentVideoId, onStart }: ExplainBlockProps) {
             data-testid="explain-regenerate-here"
             onClick={() => onStart(true)}
           >
-            针对当前视频重新解词
+            针对当前视频重新讲解
           </button>
         </p>
       )}
@@ -139,8 +162,11 @@ export function ExplainBlock({ currentVideoId, onStart }: ExplainBlockProps) {
 
       {status === 'streaming' && (
         <p className="explain-progress" data-testid="explain-progress">
-          <span className="explain-dot" aria-hidden="true" />
-          <span>正在生成…</span>
+          {/*
+            静止的一行字，和「查词典…」同一个做法。以前这里有个一直呼吸的圆点：
+            它在阅读区正中、是全应用唯一不停的动画，而此刻用户在读卡片，不该有东西在动。
+          */}
+          <span>正在生成讲解…</span>
           {stall && (
             /*
               `data-tone`：thinking = 推理型模型在想（中性灰，v2.1-M4-7）；waiting = 真的在干等（橙）。
@@ -180,39 +206,60 @@ export function ExplainBlock({ currentVideoId, onStart }: ExplainBlockProps) {
         （`[NO_LLM_KEY]` 对用户是噪音，还会和文案打架）。
       */}
       {/*
-        ⚠️ 截断（`LLM_TRUNCATED`）用**提醒**样式（浅黄 `--warn-soft`），不用报错的红
-        （Xixi 2026-11-23 定）：讲解是写得太长被切断，不是什么坏了；红色会让人以为
-        网络或 key 出了问题。网络 / key / 额度这些真正的错误照旧是红的。
-        `data-tone` 给用例读：只断言 class 的话，CSS 没生效也会绿，所以 e2e 还读了计算后的底色。
+        长相是出错说明的统一样子（设计稿 Errors，见 StatusNote）：圆点 + 粗体一句、
+        一句正文、一个次要按钮；没有底色块，也没有左边的色条。
+
+        ⚠️ 截断（`LLM_TRUNCATED`）用**提醒**的黄，不用报错的红（Xixi 2026-11-23 定）：
+        讲解是写得太长被切断，不是什么坏了；红色会让人以为网络或 key 出了问题。
+        网络 / key / 额度这些真正的错误照旧是红的。
+        `data-tone` 给用例读；只断言属性的话 CSS 没生效也会绿，所以 e2e 还读了标题的颜色。
         testid 仍叫 `lookup-error`（老用例都靠它找这一块），提醒也是"终态里没跑成"的那一种。
       */}
       {status === 'error' && error && (
-        <div
-          className={REGENERATE_ERRORS.has(error.code) ? 'alert inline warn' : 'alert inline'}
-          data-testid="lookup-error"
-          data-tone={REGENERATE_ERRORS.has(error.code) ? 'warn' : 'error'}
+        <StatusNote
+          tone={REGENERATE_ERRORS.has(error.code) ? 'warn' : 'bad'}
+          testId="lookup-error"
+          code={error.code}
           // 提醒不打断读屏（status）；真正的错误仍然立刻报出来（alert）
           role={REGENERATE_ERRORS.has(error.code) ? 'status' : 'alert'}
-          data-code={error.code}
+          title={
+            CONFIG_ERRORS.has(error.code)
+              ? 'AI 讲解还没有配置好'
+              : REGENERATE_ERRORS.has(error.code)
+                ? '这篇讲解没有写完'
+                : 'AI 讲解没有生成出来'
+          }
+          actions={
+            CONFIG_ERRORS.has(error.code) ? (
+              // 没配好 key 时给「重试」是让人白点一次——再试一百遍也还是没配
+              <button
+                type="button"
+                className="ep-btn ex-note-btn"
+                data-testid="lookup-open-settings"
+                onClick={openSettings}
+              >
+                去设置
+              </button>
+            ) : (
+              /*
+                截断（v2.1-M4-3）叫「重新生成」不叫「重试」：「重试」读起来像"刚才是网络抖了一下"，
+                而截断是**写完了一篇太长的**——同一个词再生成多半还会撞上限。
+                文案（TRUNCATED_MESSAGE）也因此只陈述发生了什么，不暗示点了就能好。
+                两个按钮做的是同一件事：半篇没入库，`refresh` 传不传都会真调模型。
+              */
+              <button
+                type="button"
+                className="ep-btn ex-note-btn"
+                data-testid="lookup-retry"
+                onClick={() => onStart(false)}
+              >
+                {REGENERATE_ERRORS.has(error.code) ? '重新生成' : '重试'}
+              </button>
+            )
+          }
         >
-          <p>{error.message}</p>
-          {CONFIG_ERRORS.has(error.code) ? (
-            // 没配好 key 时给「重试」是让人白点一次——再试一百遍也还是没配
-            <button type="button" data-testid="lookup-open-settings" onClick={openSettings}>
-              打开设置
-            </button>
-          ) : (
-            /*
-              截断（v2.1-M4-3）叫「重新生成」不叫「重试」：「重试」读起来像"刚才是网络抖了一下"，
-              而截断是**写完了一篇太长的**——同一个词再生成多半还会撞上限。
-              文案（TRUNCATED_MESSAGE）也因此只陈述发生了什么，不暗示点了就能好。
-              两个按钮做的是同一件事：半篇没入库，`refresh` 传不传都会真调模型。
-            */
-            <button type="button" data-testid="lookup-retry" onClick={() => onStart(false)}>
-              {REGENERATE_ERRORS.has(error.code) ? '重新生成' : '重试'}
-            </button>
-          )}
-        </div>
+          {error.message}
+        </StatusNote>
       )}
 
       {status === 'done' && (
@@ -223,7 +270,7 @@ export function ExplainBlock({ currentVideoId, onStart }: ExplainBlockProps) {
             data-testid="explain-regenerate"
             onClick={() => onStart(true)}
           >
-            重新解词
+            重新讲解
           </button>
         </p>
       )}

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, expectReadFromCache, readDb, test } from './fixtures'
+import { expect, expectReadFromCache, readDb, test, fillUrl } from './fixtures'
 import type { VideoSummary } from '@shared/types'
 
 /**
@@ -22,7 +22,7 @@ const URL_B = 'https://www.youtube.com/watch?v=NQSjGEYAbJE'
 
 /** 贴链接加载，等到字幕真的就绪（视频库是在"加载完"那一刻才更新的） */
 async function load(window: Page, url: string): Promise<void> {
-  await window.getByTestId('url-input').fill(url)
+  await fillUrl(window, url)
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 }
@@ -61,7 +61,13 @@ test('videos:list 的返回形状：标题 + 时长 + 最后打开时间 + 关�
   expect(item.vocabCount).toBe(0)
 
   // 多出来的字段也要拦住：列表背着 url / rawCaptions 走意味着类型漂了
+  // v2.2：首屏「最近练过」要标字幕类型（替身默认是自动字幕）和句数
+  expect(item.captionSource).toBe('auto')
+  expect(item.unitCount).toBeGreaterThan(0)
+
   expect(Object.keys(item).sort()).toEqual([
+    'captionSource',
+    'unitCount',
     'durationMs',
     'lastOpenedAt',
     'title',

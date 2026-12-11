@@ -9,15 +9,6 @@
       少放行 s.ytimg.com 会表现为"脚本加载了但 YT.Player 永远不出现"。
       dev 模式下 Vite HMR 需要 'unsafe-inline' 与 ws: 连接。
 
-      VAD（v1）只多了一项：script-src 的 'wasm-unsafe-eval'。
-        · onnxruntime-web 要 WebAssembly.instantiate，没有它会被 CSP 直接拦掉，
-          报 "Refused to compile or instantiate WebAssembly module"。
-        · 用 'wasm-unsafe-eval' 而不是 'unsafe-eval'：前者**只**放开 wasm 编译，
-          不放开 eval / new Function，范围小得多。
-      **没有新增任何外部来源**：模型、AudioWorklet、wasm 全部走 'self'
-      （/vad/ 目录，见 scripts/vad-assets.mjs）。运行时不碰 CDN——
-      那既过不了这条 CSP，离线也会挂。
-
       media-src 只有 'self' blob:（回听录音用 blob:）。v2.1-M7-5d 曾为在线真人发音
       多放行 https://api.dictionaryapi.dev，M7-5e 删了这个功能（那边的录音地址是 404，ADR-8），
       放行也一起收回。tests/unit/csp.test.ts 钉住 media-src 恰好这两项——
@@ -27,7 +18,7 @@
       http-equiv="Content-Security-Policy"
       content="
         default-src 'self';
-        script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com;
+        script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com;
         style-src 'self' 'unsafe-inline';
         img-src 'self' data: https://i.ytimg.com;
         media-src 'self' blob:;

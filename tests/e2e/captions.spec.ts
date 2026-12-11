@@ -2,6 +2,7 @@ import { _electron } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
+  closeTranscriptInfo,
   CAPTIONS_FIXTURE,
   PUNCTUATED_CAPTIONS_FIXTURE,
   expect,
@@ -9,6 +10,9 @@ import {
   readDb,
   shoot,
   test,
+  fillUrl,
+  nativePlay,
+  positionMs,
 } from './fixtures'
 
 /** 手动再起一个 Electron 实例时要用（验证"关掉应用、换个配置再打开"这类场景） */
@@ -23,7 +27,7 @@ const E2E_ROOT = resolve(import.meta.dirname, '../..')
 const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 
 test('抓到字幕后在界面上显示出来', async ({ window }) => {
-  await window.getByTestId('url-input').fill(URL)
+  await fillUrl(window, URL)
   await window.getByTestId('load-button').click()
 
   await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
@@ -41,7 +45,7 @@ test('抓到字幕后在界面上显示出来', async ({ window }) => {
 })
 
 test('标出字幕来源与是否带词级时间', async ({ window }) => {
-  await window.getByTestId('url-input').fill(URL)
+  await fillUrl(window, URL)
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -50,11 +54,11 @@ test('标出字幕来源与是否带词级时间', async ({ window }) => {
   // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
   await openTranscriptInfo(window)
   await expect(window.getByTestId('caption-source')).toHaveText('自动字幕 (ASR)')
-  await expect(window.getByTestId('word-timings')).toHaveText('含词级时间')
+  await expect(window.getByTestId('word-timings')).toHaveText('每个词一个时间')
 })
 
 test('句子数与字幕条数都如实标出来', async ({ window }) => {
-  await window.getByTestId('url-input').fill(URL)
+  await fillUrl(window, URL)
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -68,24 +72,26 @@ test('句子数与字幕条数都如实标出来', async ({ window }) => {
   // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
   await openTranscriptInfo(window)
   await expect(window.getByTestId('unit-count')).toHaveText(`${units} 句`)
-  await expect(window.getByTestId('cue-count')).toHaveText(`${cues} 条`)
+  // 字幕条数不再显示（设计稿 PopMask 的字幕信息只有三行），只挂在字幕栏的属性上
+  expect(cues).toBeGreaterThan(0)
 })
 
 test('第二次贴同一个链接直接读本地库', async ({ window }) => {
-  await window.getByTestId('url-input').fill(URL)
+  await fillUrl(window, URL)
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
   // 第一次是现抓的
   // v2-M5：这些信息搬进了「更多…」浮层（§7.1 第 7 条），先点开再验。
   // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
   await openTranscriptInfo(window)
-  await expect(window.getByTestId('from-cache')).toHaveCount(0)
+  await expect(window.getByTestId('transcript')).toHaveAttribute('data-cached', 'false')
   const units = await window.getByTestId('sentence').count()
 
+  await fillUrl(window, URL)
   await window.getByTestId('load-button').click()
   // 点「加载」那一下落在浮层外面，浮层会收起来（和点别处一样），所以再点开
   await openTranscriptInfo(window)
-  await expect(window.getByTestId('from-cache')).toBeVisible()
+  await expect(window.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
   // 读缓存也要有同样的内容，不能只是标记变了
   expect(await window.getByTestId('sentence').count()).toBe(units)
 })
@@ -95,19 +101,22 @@ test.describe('没有字幕的视频', () => {
   test.use({ fixtureCaptions: 'none' })
 
   test('给出明确提示而不是空白', async ({ window }) => {
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
 
-    await expect(window.getByTestId('transcript-error')).toContainText('该视频无可用字幕')
+    await expect(window.getByTestId('transcript-error')).toContainText('这个视频没有英文字幕')
     await expect(window.getByTestId('sentence')).toHaveCount(0)
   })
 })
 
 test('非法链接不会去抓字幕', async ({ window }) => {
-  await window.getByTestId('url-input').fill('https://vimeo.com/12345')
+  await fillUrl(window, 'https://vimeo.com/12345')
   await window.getByTestId('load-button').click()
 
-  await expect(window.getByTestId('transcript-error')).toContainText('YouTube')
+  // 链接不对时人还在首屏（v2.2），错误就说在输入框下面；播放视图不会打开
+  await expect(window.getByTestId('player-error')).toContainText('YouTube')
+  await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'home')
+  await expect(window.getByTestId('captions-progress')).not.toBeVisible()
   await expect(window.getByTestId('sentence')).toHaveCount(0)
 })
 
@@ -120,7 +129,7 @@ test('非法链接不会去抓字幕', async ({ window }) => {
  */
 test.describe('字幕预处理 · 自动字幕补标点', () => {
   test('ASR 字幕补完标点后，全文里真的出现了句子', async ({ window }) => {
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -139,7 +148,7 @@ test.describe('字幕预处理 · 自动字幕补标点', () => {
   })
 
   test('补标点的结果按视频存进库，同一个视频只补一次', async ({ window, userDataDir }) => {
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -154,11 +163,12 @@ test.describe('字幕预处理 · 自动字幕补标点', () => {
 
     // 再贴一次同一个链接：读本地库，带标点的句子一字不差地回来
     const before = await window.getByTestId('sentence').allTextContents()
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     // v2-M5：这些信息搬进了「更多…」浮层（§7.1 第 7 条），先点开再验。
     // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
     await openTranscriptInfo(window)
-    await expect(window.getByTestId('from-cache')).toBeVisible()
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
     await expect(window.getByTestId('punctuated')).toHaveText('已补标点')
     expect(await window.getByTestId('sentence').allTextContents()).toEqual(before)
   })
@@ -167,7 +177,7 @@ test.describe('字幕预处理 · 自动字幕补标点', () => {
     test.use({ punctuate: false })
 
     test('照样抓得到、断得了句，只是标出"未补标点"', async ({ window }) => {
-      await window.getByTestId('url-input').fill(URL)
+      await fillUrl(window, URL)
       await window.getByTestId('load-button').click()
       await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -178,8 +188,12 @@ test.describe('字幕预处理 · 自动字幕补标点', () => {
       await expect(window.getByTestId('punctuated')).toHaveText('未补标点')
       expect(await window.getByTestId('sentence').count()).toBeGreaterThan(5)
 
-      // 降级也要看得见：说明里要有可行动的原因，不是只给一个徽章
-      await expect(window.getByTestId('punctuation-note')).toContainText('设置')
+      // 降级也要看得见：说明里要有可行动的出路，不是只给一个徽章。
+      // 「还没配 AI」这一种不另起一行原因（正文和按钮说的就是它），错误码在 data-code 上
+      await closeTranscriptInfo(window)
+      await expect(window.getByTestId('auto-caption-note')).toHaveAttribute('data-code', 'NO_LLM_KEY')
+      await expect(window.getByTestId('auto-caption-settings')).toHaveText('去设置配置 AI')
+      await expect(window.getByTestId('punctuation-note')).toHaveCount(0)
       await shoot(window, 'captions-not-punctuated')
     })
   })
@@ -188,7 +202,7 @@ test.describe('字幕预处理 · 自动字幕补标点', () => {
     test.use({ fakeLlm: 'auth' })
 
     test('key 报错时安静回退，字幕不能因此打不开', async ({ window, userDataDir }) => {
-      await window.getByTestId('url-input').fill(URL)
+      await fillUrl(window, URL)
       await window.getByTestId('load-button').click()
       await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -209,7 +223,7 @@ test.describe('字幕预处理 · 自动字幕补标点', () => {
     test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE })
 
     test('自带标点，走原路径，界面上不出现补标点这件事', async ({ window, userDataDir }) => {
-      await window.getByTestId('url-input').fill(URL)
+      await fillUrl(window, URL)
       await window.getByTestId('load-button').click()
       await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -247,7 +261,7 @@ test.describe('字幕预处理 · 自动字幕补标点', () => {
       window,
       userDataDir,
     }) => {
-      await window.getByTestId('url-input').fill(URL)
+      await fillUrl(window, URL)
       await window.getByTestId('load-button').click()
       await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -325,7 +339,7 @@ test.describe('字幕预处理 · 旧缓存补课', () => {
     userDataDir,
   }) => {
     // ① 老版本：抓过、存了、没补标点
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
     // v2-M5：这些信息搬进了「更多…」浮层（§7.1 第 7 条），先点开再验。
@@ -357,7 +371,7 @@ test.describe('字幕预处理 · 旧缓存补课', () => {
       const w2 = await app2.firstWindow()
       await w2.waitForLoadState('domcontentloaded')
 
-      await w2.getByTestId('url-input').fill(URL)
+      await fillUrl(w2, URL)
       await w2.getByTestId('load-button').click()
       await expect(w2.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -365,7 +379,7 @@ test.describe('字幕预处理 · 旧缓存补课', () => {
       // v2-M5：这些信息搬进了「更多…」浮层（§7.1 第 7 条），先点开再验。
       // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
       await openTranscriptInfo(w2)
-      await expect(w2.getByTestId('from-cache')).toBeVisible()
+      await expect(w2.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
       await expect(w2.getByTestId('punctuated')).toHaveText('已补标点')
       await expect(w2.getByTestId('punctuation-note')).toHaveCount(0)
 
@@ -387,25 +401,29 @@ test.describe('字幕预处理 · 旧缓存补课', () => {
   })
 
   test('还是没配 LLM 时，如实说出原因而不是只给一个徽章', async ({ window }) => {
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
     // 第二次加载（缓存命中）也要说得出为什么还是没标点
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     // v2-M5：这些信息搬进了「更多…」浮层（§7.1 第 7 条），先点开再验。
     // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
     await openTranscriptInfo(window)
-    await expect(window.getByTestId('from-cache')).toBeVisible()
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
     await expect(window.getByTestId('punctuated')).toHaveText('未补标点')
-    await expect(window.getByTestId('punctuation-note')).toContainText('NO_LLM_KEY')
-    await expect(window.getByTestId('punctuation-note')).toContainText('设置')
+    await closeTranscriptInfo(window)
+    await expect(window.getByTestId('auto-caption-note')).toHaveAttribute('data-code', 'NO_LLM_KEY')
+    await expect(window.getByTestId('auto-caption-note')).toContainText('配置 AI 来补标点')
+    // 错误码不印在屏幕上
+    await expect(window.getByTestId('auto-caption-note')).not.toContainText('NO_LLM_KEY')
   })
 })
 
 test.describe('字幕预处理 · 重新补标点', () => {
   test('「重新补标点」绕开标点缓存重问模型，不重抓字幕', async ({ window, userDataDir }) => {
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
     // v2-M5：这些信息搬进了「更多…」浮层（§7.1 第 7 条），先点开再验。
@@ -427,5 +445,123 @@ test.describe('字幕预处理 · 重新补标点', () => {
     ) as Array<{ created_at: number }>
     expect(rows).toHaveLength(1)
     expect(rows[0].created_at).toBeGreaterThanOrEqual(first.created_at)
+  })
+})
+
+/**
+ * 正在准备字幕（v2.2，设计稿 Loading，评估报告 B1）。
+ *
+ * 字幕实测要等约 25 秒，以前这段时间右列只有一个 11px 的「抓取中…」。
+ * 现在右栏分三步说到哪了，并且告诉用户可以先用视频上的控件看一遍。
+ * 替身默认瞬间返回，看不到这个画面，所以让它晚 3 秒回来。
+ */
+test.describe('正在准备字幕', () => {
+  test.use({ fixtureDelay: 'UF8uR6Z6KLc=3000' })
+
+  test('右栏是三步：找到视频（打勾）/ 正在抓字幕（当前，有进度条）/ 切成跟读的句子', async ({
+    window,
+  }) => {
+    await fillUrl(window, URL)
+    await window.getByTestId('load-button').click()
+
+    const panel = window.getByTestId('captions-progress')
+    await expect(panel).toBeVisible()
+    await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'loading')
+    await expect(panel).toContainText('正在准备字幕')
+
+    // 第一步：播放器就绪后打勾
+    const found = window.getByTestId('captions-step-found')
+    await expect(found).toHaveAttribute('data-state', 'done')
+    await expect(found).toContainText('找到视频')
+    await expect(found.locator('svg')).toHaveAttribute('data-icon', 'check')
+
+    // 第二步：当前步，写明通常要多久，有一条真的进度条
+    const fetching = window.getByTestId('captions-step-fetch')
+    await expect(fetching).toHaveAttribute('data-state', 'current')
+    await expect(fetching).toContainText('正在抓字幕')
+    await expect(fetching).toContainText('通常要 5 到 30 秒')
+    const bar = fetching.getByRole('progressbar')
+    await expect(bar).toBeVisible()
+    await expect(bar).toHaveAttribute('aria-label', '抓字幕进度')
+    // 不知道进度时不编百分比
+    await expect(bar).not.toHaveAttribute('aria-valuenow', /.*/)
+    const barBox = (await bar.boundingBox())!
+    expect(barBox.width).toBeGreaterThan(100)
+    expect(Math.round(barBox.height)).toBe(6)
+
+    // 第三步：还没到
+    const split = window.getByTestId('captions-step-split')
+    await expect(split).toHaveAttribute('data-state', 'todo')
+    await expect(split).toContainText('切成跟读的句子')
+
+    // 下面两行说明
+    await expect(panel).toContainText(
+      '视频已经可以播放。字幕准备好之前，可以先用视频上的控件看一遍，熟悉内容。',
+    )
+    await expect(panel).toContainText('字幕只抓一次，之后再打开这个视频不用等。')
+
+    await shoot(window, 'captions-loading')
+  })
+
+  test('等字幕的时候视频真的能播（用原生控件）；字幕一好，视频下面出现跟读控制', async ({
+    window,
+  }) => {
+    await fillUrl(window, URL)
+    await window.getByTestId('load-button').click()
+    await window.locator('[data-testid="player-status"][data-status="ready"]').waitFor()
+
+    // 视频下面什么都没有：应用自己不画播放键，跟读控制要等字幕
+    await expect(window.getByTestId('shadow-bar')).toHaveCount(0)
+    await expect(window.getByTestId('play-toggle')).toHaveCount(0)
+
+    await nativePlay(window)
+    await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'playing')
+    await expect.poll(() => positionMs(window)).toBeGreaterThan(300)
+
+    // 字幕回来：三步让位给全文，视频下面出现跟读控制
+    await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible({
+      timeout: 15_000,
+    })
+    await expect(window.getByTestId('captions-progress')).toHaveCount(0)
+    await expect(window.getByTestId('shadow-bar')).toBeVisible()
+    await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'shadow')
+    // 已经看了一段：跟读从正在播的那一句接上，而且还在播
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-phase', 'playing')
+  })
+
+  test('等不及可以直接「换一个视频」回首屏', async ({ window }) => {
+    await fillUrl(window, URL)
+    await window.getByTestId('load-button').click()
+    await expect(window.getByTestId('captions-progress')).toBeVisible()
+
+    await window.getByTestId('change-video').click()
+    await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'home')
+    // 晚到的字幕不会把人又拽回播放视图
+    await window.waitForTimeout(3500)
+    await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'home')
+    await expect(window.getByTestId('sentence')).toHaveCount(0)
+  })
+})
+
+test.describe('字幕没抓到', () => {
+  test.use({ fixtureCaptions: 'none' })
+
+  /** 每种失败各说什么、给哪个按钮，在 extras.spec.ts 里逐条验；这里只验这一栏的骨架 */
+  test('右栏换成「字幕没有准备好」+ 一条说明，三步不再画；下一步点得动', async ({ window }) => {
+    await fillUrl(window, URL)
+    await window.getByTestId('load-button').click()
+
+    const panel = window.getByTestId('captions-progress')
+    await expect(panel).toHaveAttribute('data-failed', 'true')
+    await expect(panel).toContainText('字幕没有准备好')
+    await expect(window.getByTestId('transcript-error')).toHaveAttribute('data-code', 'NO_CAPTIONS')
+    await expect(window.getByTestId('transcript-error')).toContainText('这个视频没有英文字幕')
+    // 三步不再画——那会让人以为还在抓
+    await expect(window.getByTestId('captions-step-fetch')).toHaveCount(0)
+
+    // 这个视频本身没有字幕：重试多少次都一样，所以只给「换一个视频」
+    await expect(window.getByTestId('captions-retry')).toHaveCount(0)
+    await window.getByTestId('change-video').click()
+    await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'home')
   })
 })

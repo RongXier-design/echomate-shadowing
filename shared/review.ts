@@ -30,7 +30,7 @@ export const GRADE_SCORE = {
 export const GRADE_LABEL = {
   forgot: '忘了',
   vague: '模糊',
-  known: '记得',
+  known: '认识',
 } as const satisfies Record<(typeof REVIEW_GRADES)[number], string>
 
 /**

@@ -1,23 +1,21 @@
+import { DEFAULT_PLAY_OPTIONS } from '@shared/play-options'
 import { ipcMain } from 'electron'
 import { DEFAULT_MASK_CONFIG } from '@shared/mask-config'
 import { DEFAULT_RECORD_CONFIG } from '@shared/record-config'
 import { DEFAULT_SHADOW_CONFIG } from '@shared/shadow-config'
-import { DEFAULT_VAD_CONFIG } from '@shared/vad-config'
 import type { CaptionsResponse, ShadowSettings, ShadowSettingsPatch } from '@shared/types'
 import { createCaptionsSource } from '../services/captions-source'
 import { fetchCaptionsCached } from '../services/captions-service'
 import type { Db } from '../services/db'
 import { LlmAccess } from '../services/llm/access'
-import { DEFAULT_UI_CONFIG } from '@shared/ui-config'
 import { readShadowConfig, readShadowSettings, writeShadowSettings } from '../services/settings'
 
 /** 数据库还没起来时给的东西。给默认值而不是抛错——设置页宁可显示默认值也不该白屏 */
 const FALLBACK: ShadowSettings = {
   ...DEFAULT_SHADOW_CONFIG,
-  vad: DEFAULT_VAD_CONFIG,
   mask: DEFAULT_MASK_CONFIG,
   record: DEFAULT_RECORD_CONFIG,
-  ui: DEFAULT_UI_CONFIG,
+  play: DEFAULT_PLAY_OPTIONS,
 }
 
 /**
@@ -85,8 +83,8 @@ export function registerCaptionsIpc(
   /**
    * 返回的是**清洗后**的值，设置页直接拿它回显——界面上看到的就是真正生效的。
    *
-   * 入参是**补丁**不是整份配置：v1-M5 把 VAD 参数挂到了同一条通道上，
-   * 整份写下去会让"拖断句滑块"顺手落四个 VAD 键（见 writeShadowSettings）。
+   * 入参是**补丁**不是整份配置：遮盖和录音上限也挂在同一条通道上，
+   * 整份写下去会让"拖断句滑块"顺手落它们的键（见 writeShadowSettings）。
    */
   ipcMain.handle('shadow:setConfig', (_e, patch: ShadowSettingsPatch): ShadowSettings => {
     const db = getDb()

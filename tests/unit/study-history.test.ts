@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   cellAriaLabel,
-  cellDateLabel,
-  formatCellDuration,
+  formatStudyTotal,
   formatStudyDuration,
   studyTier,
-  weekdayMon0,
 } from '@shared/study-history'
 
 /**
@@ -77,90 +75,31 @@ describe('formatStudyDuration（决定 C：分钟一律向下取整）', () => {
   })
 })
 
-describe('formatCellDuration（决定 8：格子里的短写法）', () => {
+describe('formatStudyTotal（浮层底下累计那一行）', () => {
   it.each([
-    [0, ''],
-    [1, '<1分'],
-    [59_999, '<1分'],
-    [MIN, '1分'],
-    [25 * MIN, '25分'],
-    [41 * MIN + 30 * SEC, '41分'],
-    [59 * MIN, '59分'],
-    [HOUR - 1, '59分'],
-    [HOUR, '1时'],
-    [HOUR + 5 * MIN, '1时5分'],
-    [2 * HOUR, '2时'],
-    [4 * HOUR + 10 * MIN, '4时10分'],
+    [0, '0 分钟'],
+    [59_999, '不到 1 分钟'],
+    [25 * MIN, '25 分钟'],
+    [HOUR - 1, '59 分钟'],
+    [HOUR, '1 小时'],
+    [HOUR + 5 * MIN, '1 小时 5 分'],
+    [12 * HOUR + 40 * MIN, '12 小时 40 分'],
+    [30 * HOUR, '30 小时'],
   ])('%d ms →「%s」', (ms, text) => {
-    expect(formatCellDuration(ms)).toBe(text)
+    expect(formatStudyTotal(ms)).toBe(text)
   })
 
-  it('负数 / NaN / Infinity 按 0 算（空串：格子不写时长）', () => {
-    for (const bad of [-1, Number.NaN, Number.NEGATIVE_INFINITY]) {
-      expect(formatCellDuration(bad)).toBe('')
-    }
-  })
-
-  /**
-   * 两种写法的分钟数必须同一个口径：格子写「41分」时总累计不能写「42 分钟」。
-   * 逐秒扫一遍 0~2 小时，从两种写法里各抠出分钟数对一下。
-   */
-  it('和 formatStudyDuration 的分钟数同一个口径', () => {
-    const minutesOf = (text: string): number => {
-      const h = Number(text.match(/(\d+)\s*(小时|时)/)?.[1] ?? 0)
-      const m = Number(text.match(/(\d+)\s*(分钟|分)/)?.[1] ?? 0)
-      return h * 60 + m
-    }
-    for (let ms = MIN; ms <= 2 * HOUR; ms += SEC) {
-      expect(minutesOf(formatCellDuration(ms)), String(ms)).toBe(
-        minutesOf(formatStudyDuration(ms)),
-      )
+  /** 只是写法短一个字，分钟数必须和确认框里那一种同一个口径——逐秒扫一遍 0~2 小时 */
+  it('和 formatStudyDuration 只差带小时时末尾那个「钟」字', () => {
+    for (let ms = 0; ms <= 2 * HOUR; ms += SEC) {
+      const full = formatStudyDuration(ms)
+      const short = formatStudyTotal(ms)
+      expect(short === full || `${short}钟` === full, `${ms}: ${short} / ${full}`).toBe(true)
     }
   })
 })
 
-/* ───────── 日历格子用的日期（v2.1-M6-2）───────── */
-
-describe('weekdayMon0（周一 = 0 … 周日 = 6）', () => {
-  it.each([
-    ['2026-11-30', 0], // 周一
-    ['2026-12-02', 2], // 周三
-    ['2026-12-06', 6], // 周日
-    ['2028-02-29', 1], // 闰日，周二
-    ['2027-01-01', 4], // 跨年，周五
-  ])('%s → %d', (day, w) => {
-    expect(weekdayMon0(day)).toBe(w)
-  })
-
-  /**
-   * 期望值用 UTC 的年月日**独立算**（`Date.UTC` + `getUTCDay`），不经过本地时区——
-   * 被测函数走本地日期，两种算法在任何机器时区下都该一致。连扫 800 天，跨两次年、一个闰年、各地夏令时切换日。
-   */
-  it('连续 800 天和 UTC 独立算法一致', () => {
-    const start = Date.UTC(2026, 0, 1)
-    for (let i = 0; i < 800; i++) {
-      const d = new Date(start + i * 86_400_000)
-      const key = d.toISOString().slice(0, 10)
-      expect(weekdayMon0(key), key).toBe((d.getUTCDay() + 6) % 7)
-    }
-  })
-
-  it('格式不对返回 0，不抛', () => {
-    for (const bad of ['', '2026-1-2', 'abc', '2026/12/02']) expect(weekdayMon0(bad)).toBe(0)
-  })
-})
-
-describe('cellDateLabel（决定 8：1 号写「月/1」，其余只写日）', () => {
-  it.each([
-    ['2026-12-01', '12/1'],
-    ['2026-01-01', '1/1'],
-    ['2026-11-28', '28'],
-    ['2026-12-09', '9'],
-    ['坏的', ''],
-  ])('%s → %s', (day, label) => {
-    expect(cellDateLabel(day)).toBe(label)
-  })
-})
+/* ───────── 日历格子的读屏文字（v2.1-M6-2）───────── */
 
 describe('cellAriaLabel（§9.2）', () => {
   it.each([

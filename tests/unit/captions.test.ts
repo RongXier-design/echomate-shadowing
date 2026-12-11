@@ -148,7 +148,7 @@ describe('classifyYtDlpError', () => {
     ['ERROR: [youtube] xx: Private video. Sign in if you\'ve been granted access', 'VIDEO_RESTRICTED'],
     ['ERROR: [youtube] xx: Sign in to confirm your age', 'VIDEO_RESTRICTED'],
     ['ERROR: [youtube] xx: Join this channel to get access to members-only content', 'VIDEO_RESTRICTED'],
-    ['ERROR: [youtube] aaaaaaaaaaa: This video is unavailable', 'VIDEO_RESTRICTED'],
+    ['ERROR: [youtube] aaaaaaaaaaa: This video is unavailable', 'VIDEO_UNAVAILABLE'],
     ['ERROR: unable to download video data: <urlopen error timed out>', 'NETWORK'],
     ['ERROR: [youtube] xx: Unable to extract player response; please report this issue', 'YTDLP_OUTDATED'],
     ['ERROR: [youtube] xx: Some brand new failure nobody has seen', 'UNKNOWN'],
@@ -219,7 +219,12 @@ describe('classifyYtDlpError', () => {
         '弯撇号',
         'ERROR: [youtube] abc123: Sign in to confirm you’re not a bot. This helps protect our community.',
       ],
-    ])('"not a bot"（%s）→ YT_RATE_LIMITED，而不是 VIDEO_RESTRICTED', (_label, stderr) => {
+      [
+        '2026-12 的新说法 you’re human',
+        "ERROR: [youtube] RcGyVTAoXEU: Sign in to confirm you're human. This helps protect our community from bots. Use --cookies-from-browser or --cookies for the authentication.",
+      ],
+      ['you are human', 'ERROR: [youtube] xx: Sign in to confirm you are human.'],
+    ])('"not a bot" / "you’re human"（%s）→ YT_RATE_LIMITED，而不是 VIDEO_RESTRICTED', (_label, stderr) => {
       expect(classifyYtDlpError(stderr).code).toBe('YT_RATE_LIMITED')
     })
 

@@ -1,0 +1,1537 @@
+/*
+  「跟读」页的样式（v2.2，按设计稿 Main / Loading / Shadow / Lookup 重做）。
+
+  这个文件在 index.css **之后**加载。新结构一律用 `ep-` 开头的类名，
+  不和 index.css 里旧的播放页规则抢同一个选择器——那些旧规则对应的元素已经不存在了。
+  颜色、字体只用 index.css 顶部定义的变量。
+
+  组件角色（Components 设计稿）：
+    · .ep-label    小标签：11px 粗体、拉开字距，只做分区标题，不可点
+    · .ep-btn      次要按钮：白底墨色描边。加 .primary 是主要按钮（墨色实底，**每屏最多一个**）
+    · .ep-link     文字按钮：下划线
+    · .ep-kbd      按钮里标快捷键的小方框
+*/
+
+.play-page {
+  /* 次一级的正文色：比 --text 浅一档，比 --muted 深（设计稿里的说明文字） */
+  --ep-text-2: var(--primary-hover);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.play-page [hidden] {
+  display: none !important;
+}
+
+.ep-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text);
+}
+
+.ep-small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ep-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ep-btn:hover:not(:disabled) {
+  background: var(--surface-sunken);
+}
+
+.ep-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/*
+  按键回声：快捷键真的执行时，对应的按钮显示一下和鼠标按下相同的灰，120ms 后切回（JS 设、定时去掉）。
+  进出都是硬切。只给按了之后自己外观不变的那几个键（上一句、下一句、重复本句、两个回听）
+*/
+.ep-btn[data-echo] {
+  background: var(--surface-sunken);
+}
+
+.ep-btn.primary[data-echo] {
+  background: var(--primary-hover);
+}
+
+.ep-btn.primary {
+  padding: 0 22px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.ep-btn.primary:hover:not(:disabled) {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+
+/*
+  首屏的「加载」：输入框空着时它按不下去（disabled），但**长相不变灰**——
+  设计稿的首屏输入框就是空的，「加载」是这一屏唯一的墨色实底按钮。
+*/
+.ep-btn.primary.ep-url-go:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.ep-btn:focus-visible,
+.ep-link:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.ep-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.ep-link:hover:not(:disabled) {
+  color: var(--muted);
+}
+
+.ep-link.danger {
+  color: var(--bad);
+}
+
+.ep-link.danger:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.ep-kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  /* 字重和字距不单设：跟着所在的按钮走（次要按钮 600，主要按钮 700 + .04em），和设计稿一致 */
+  line-height: 16px;
+  text-align: center;
+  opacity: 0.75;
+}
+
+/* ───────────────────────── 首屏（Main） ───────────────────────── */
+
+.ep-home {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  width: 100%;
+  padding: 32px 48px 40px;
+}
+
+.ep-home-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px 40px;
+}
+
+.ep-start {
+  flex: 999 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ep-start-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 46px;
+  font-weight: 300;
+  line-height: 1.2;
+}
+
+.ep-start-lead {
+  margin: 0;
+  max-width: 34em;
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1.6;
+  color: var(--ep-text-2);
+}
+
+.ep-url {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+  margin-top: 6px;
+}
+
+/* 只有一条底线的输入框：首屏唯一要填的东西，不需要一个框把它圈起来 */
+.ep-url-input {
+  flex: 1 1 360px;
+  min-width: 0;
+  height: 52px;
+  padding: 0;
+  border: none;
+  border-bottom: 2px solid var(--text);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 19px;
+  outline: none;
+}
+
+.ep-url-input::placeholder {
+  color: var(--line-strong);
+}
+
+.ep-url-input:focus {
+  border-bottom-width: 3px;
+}
+
+.ep-btn.ep-url-go {
+  height: 52px;
+  padding: 0 36px;
+  font-size: 15px;
+}
+
+.ep-start .alert {
+  margin: 0;
+}
+
+.ep-recent {
+  flex: 1 1 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding-left: 32px;
+  border-left: 1px solid var(--line);
+}
+
+.ep-recent > .ep-label {
+  padding-bottom: 10px;
+}
+
+.ep-recent-empty {
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ep-recent-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ep-recent-item {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ep-recent-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.ep-recent-title {
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ep-recent-title:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ep-recent-title:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.ep-recent-meta {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-recent-meta[data-warn='true'] {
+  color: var(--warn);
+}
+
+.ep-recent-item .ep-link {
+  flex: none;
+  font-size: 12px;
+}
+
+.ep-starters {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--text);
+}
+
+.ep-starters-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.ep-starter-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px 24px;
+}
+
+.ep-starter-group {
+  flex: 1 1 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ep-starter-group + .ep-starter-group {
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+
+.ep-starter-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.ep-starter-group-head strong {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 300;
+}
+
+.ep-starter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ep-starter-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ep-starter-card:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 4px;
+}
+
+.ep-starter-thumb {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--stage-bg);
+  color: var(--text);
+}
+
+.ep-starter-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ep-starter-card:hover .ep-starter-thumb {
+  outline: 1px solid var(--text);
+}
+
+.ep-starter-title {
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.ep-starter-card:hover .ep-starter-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ep-starter-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ───────────────────── 播放视图：两栏（Loading / Shadow） ───────────────────── */
+
+/*
+  左边约三分之二是视频和它下面的控制，右边一栏字幕（上限 520px）。
+  整块撑满顶栏以下的高度，两栏**各自在内部滚**：字幕有一百多句，
+  跟着页面一起滚的话，读到第 30 句时视频和「继续」早就滚出去了。
+*/
+.ep-play {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.ep-play-main {
+  flex: 999 1 640px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px 32px 40px 48px;
+}
+
+.ep-play-main > .alert {
+  margin: 0;
+}
+
+/*
+  播放器的错误：一句话，"YouTube 要求登录"那一种后面跟一颗「登录 YouTube」。
+  按钮压到 32px（和 extras.css 里说明的按钮一样），放在字的右边；窄了就掉到下一行。
+*/
+.ep-player-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.ep-player-alert > p {
+  flex: 1 1 24em;
+  margin: 0;
+}
+
+.ep-player-alert > .ep-btn {
+  height: 32px;
+  padding: 0 12px;
+}
+
+.ep-play-side {
+  flex: 1 1 400px;
+  max-width: 520px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 28px 32px 0 0;
+  padding: 0 0 0 24px;
+  border-left: 1px solid var(--line);
+}
+
+/*
+  加载中（Loading.dc.html）右栏的右缘和顶栏横线的右端对齐（48px），左边也宽一档；
+  字幕到位后回到上面跟读画面的数值——两块画板本来就不一样。
+*/
+[data-view='loading'] .ep-play-side {
+  margin-right: 48px;
+  padding-left: 32px;
+}
+
+/*
+  视频撑满左栏宽度，始终 16:9。最小窗口（见 electron/main/index.ts 的 minHeight）
+  量过：最窄时视频满宽，跟读控制最高的状态也整块放得下。
+  左栏高度不够时（窗口又宽又矮、引导的说明条占了一截、给播放选项浮层留地方），外框让出高度，
+  视频按剩下的高度反推宽度，仍是 16:9、在外框里居中。外框始终满宽、墨色实底（设计稿的视频就是
+  一整块满宽的深色），两边是黑边而不是白地：右缘和下面那条墨线、那排按钮对齐。
+  跟读控制一行都不能被挤出可视区，那是每句都要按的键。
+*/
+.ep-stage-wrap {
+  position: relative;
+  flex: 0 1 auto;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 0;
+  background: var(--text);
+}
+
+.stage.ep-stage {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 0;
+  background: var(--text);
+  /* 居中用静态的平移：视频这一列不参与任何动效，这里也没有过渡 */
+  transform: translateX(-50%);
+}
+
+/* 字幕还在抓时视频下面那句话（Loading）：占着跟读控制将来的位置 */
+.ep-play-note {
+  margin: 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ep-transcript {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ep-transcript[data-status='loading'],
+.ep-transcript[data-status='error'] {
+  overflow-y: auto;
+  padding-bottom: 40px;
+}
+
+/* ── 正在准备字幕（Loading 右栏） ── */
+
+.ep-prep {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-left: 8px;
+}
+
+.ep-prep-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 300;
+  line-height: 1.25;
+}
+
+.ep-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ep-step {
+  display: flex;
+  gap: 12px;
+  /*
+    这一步轮到了 / 做完了：这一行字由灰到墨。圆圈记号是硬切的——它的边框宽度是瞬间变的，
+    颜色渐变会露出一个没边的白圈；对勾也不描（命中缓存时三步几乎同时完成）
+  */
+  transition: color var(--mo-fast) var(--mo-out);
+}
+
+.ep-step[data-state='todo'] {
+  color: var(--muted);
+}
+
+.ep-step-mark {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--text);
+  border-radius: 50%;
+}
+
+.ep-step[data-state='current'] .ep-step-mark {
+  border-width: 6px;
+  background: var(--surface);
+}
+
+.ep-step[data-state='done'] .ep-step-mark {
+  border: none;
+  background: var(--good-strong);
+  color: var(--on-primary);
+}
+
+.ep-step-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.ep-step-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ep-progress {
+  position: relative;
+  height: 6px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-sunken);
+}
+
+.ep-progress-fill {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--text);
+}
+
+/* 有确切百分比时宽度线性跟到新值：连续往前走，看得出没卡住 */
+.ep-progress:not([data-indeterminate='true']) .ep-progress-fill {
+  transition: width var(--mo-slow) linear;
+}
+
+/* 不知道进度时不编百分比：一小段墨色来回走，表示"在动" */
+.ep-progress[data-indeterminate='true'] .ep-progress-fill {
+  position: absolute;
+  left: 0;
+  width: 35%;
+  animation: ep-progress-slide 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes ep-progress-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(186%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ep-progress[data-indeterminate='true'] .ep-progress-fill {
+    animation: none;
+    width: 100%;
+    opacity: 0.35;
+  }
+}
+
+.ep-prep-lead {
+  margin: 0 4px;
+  color: var(--ep-text-2);
+}
+
+.ep-prep-note {
+  margin: 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ep-head-links {
+  display: flex;
+  gap: 20px;
+}
+
+/* ───────────────────────── 跟读控制（Shadow 左栏） ───────────────────────── */
+
+.ep-shadow {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /*
+    给「播放选项」浮层留地方：入口在第一行，浮层从它下面隔 8px 弹出（约 173 高），
+    底边离左栏下缘留 8px。入口底边离这块顶边约 43，左栏下边距 40，
+    所以这块至少 43 + 8 + 173 + 8 − 40 ≈ 192 高，取 194。
+    不留的话默认窗口（1440×880）里差十几像素，浮层就得在里面滚（浮层的内边距、行距、离入口 8px
+    都照设计稿，挤不出来）。代价是默认窗口里视频矮 18px 左右、两边各有一道十几像素的黑边：
+    外框仍满宽，和下面的墨线、按钮对齐（见 .ep-stage-wrap）。最小窗口下跟读控制本来就比这高，不受影响。
+  */
+  min-height: 194px;
+  box-sizing: border-box;
+  padding: 16px 0 0;
+  border-top: 2px solid var(--text);
+}
+
+.ep-shadow-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.ep-shadow-main {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+  句末停下、轮到用户：状态行换字一下（"正在播原声"和"轮到你了"在同一位置、同样字重，
+  硬切看不出换过）。「继续」翻黑仍是硬切。之后界面完全静止。引导进行中不播
+*/
+.ep-shadow[data-phase='turn'] .ep-shadow-main {
+  animation: mo-swap var(--mo-fast) var(--mo-out);
+}
+
+.ep-shadow[data-guiding] .ep-shadow-main {
+  animation: none;
+}
+
+.ep-shadow-sub {
+  color: var(--ep-text-2);
+}
+
+.ep-shadow-gap {
+  flex: 1 1 40px;
+}
+
+.ep-shadow-progress {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 状态：图标 + 文字，无边框、不可点 */
+.ep-rec-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--good-strong);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 正在录：全应用唯一用红色的地方（另一处是危险操作） */
+.ep-rec-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--bad);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-rec-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--bad);
+}
+
+.ep-rec-square {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--bad);
+}
+
+.ep-rec-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+}
+
+/*
+  六根条的高度线性跟到新的音量：读起来是跟着声音在动，而不是随机闪。屏幕上唯一一直在动的东西。
+  录音的红色本身（按钮红边、红点、「正在录」）故意没有任何过渡：它必须和麦克风同帧
+*/
+.ep-rec-meter span {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--bad);
+  transition: height var(--mo-meter) linear;
+}
+
+/* 录音真的存上的那一刻：对勾从左到右露出一次（全应用唯一"画出来"的对勾）。文字和回听一行硬切 */
+.ep-rec-done[data-just-saved] svg {
+  animation: mo-wipe var(--mo-slow) var(--mo-out);
+}
+
+.ep-btn.ep-rec-stop {
+  border-color: var(--bad);
+  color: var(--bad);
+  font-weight: 700;
+}
+
+.ep-btn.ep-rec-stop:hover:not(:disabled) {
+  background: var(--bad-soft);
+}
+
+.ep-shadow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ep-btn.ep-shadow-continue {
+  flex: 1 1 140px;
+}
+
+.ep-btn.ep-shadow-continue.primary {
+  font-size: 15px;
+}
+
+.ep-shadow-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.ep-shadow-review-label {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* 「原声接我的」换人说话的那一下，屏幕上同步换字（组件给它按回听阶段换 key） */
+.ep-shadow-reviewing {
+  margin-left: 4px;
+  color: var(--ep-text-2);
+  font-size: 13px;
+  font-weight: 600;
+  animation: mo-swap var(--mo-fast) var(--mo-out);
+}
+
+/*
+  正在出声的那个回听按钮：底边一条静止的 2px 墨线，说明"是它在响，按别的可以打断"。
+  不走进度（估出来的时长会和声音差几百毫秒），也不反白成墨底（墨色实底留给「继续」）
+*/
+.ep-shadow-review .ep-btn {
+  position: relative;
+}
+
+.ep-shadow-review .ep-btn[data-playing]::after {
+  content: '';
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  bottom: -1px;
+  height: 2px;
+  background: var(--text);
+}
+
+.ep-shadow-hint {
+  margin: 0;
+  color: var(--ep-text-2);
+  font-size: 13px;
+}
+
+/*
+  「播放选项」（设计稿 PopPlay）：入口在状态行最右、进度的右边；点开是一个小浮层。
+  浮层的边框、内边距、分段选择、行与行之间的细线和「遮盖选项」是同一套（.ep-options，见 mask.css），
+  这里只管它自己的那几样：挂在哪、多宽、三行的间距。
+*/
+
+/* 进度 + 入口是一组。换行时整组靠右（margin-left: auto），不会掉到下一行的最左 */
+.ep-shadow-tail {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-left: auto;
+}
+
+/* 浮层的定位基准：贴着入口弹出，右边和入口对齐 */
+.ep-popt-anchor {
+  position: relative;
+  display: flex;
+}
+
+/* 入口开着的时候加粗，看得出浮层是它打开的（两个浮层的入口同一个规矩） */
+.ep-link[aria-haspopup='dialog'][aria-expanded='true'] {
+  font-weight: 700;
+}
+
+.ep-options.ep-popt {
+  top: calc(100% + 8px);
+  left: auto;
+  right: 0;
+  /* 左栏最窄时也比它宽得多；再窄的窗口里跟着窗口走，不伸出去 */
+  width: min(360px, calc(100vw - 96px));
+  /* 最高多高由组件量出来写在行内样式上（见 PlayOptions.tsx），这里只是量之前的兜底 */
+  max-height: calc(100vh - 24px);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* 标签点了也能拨开关 */
+.ep-popt label.ep-options-row-title {
+  cursor: pointer;
+}
+
+/* 三行之间一条细线，线下 12px（设计稿 PopPlay）；第一行上面没有线 */
+.ep-popt .ep-options-row {
+  padding-top: 12px;
+}
+
+.ep-popt .ep-options-row:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+/* 速度那一行：分段选择在右边，和标签竖直居中 */
+.ep-popt .seg {
+  align-self: center;
+}
+
+.ep-popt .seg-btn {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ───────────────────────── 字幕栏（Shadow 右栏） ───────────────────────── */
+
+.ep-transcript-title {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* 头部第一行：左边小标「字幕」，右边「换一个视频」 */
+.ep-transcript-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* 小号描边按钮（高 28px）：次要操作，要找得到但不抢眼 */
+.ep-btn.ep-btn-small {
+  flex: none;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+}
+
+.ep-transcript-title h1 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 300;
+  line-height: 1.3;
+}
+
+.ep-transcript-summary {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ep-transcript-summary[data-source='auto'] {
+  color: var(--warn);
+}
+
+/* 「遮盖选项」浮层：贴在头部下面，盖在字幕上（它是临时打开的东西，不把字幕往下推） */
+.ep-options {
+  position: absolute;
+  top: calc(100% - 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--text);
+  background: var(--surface);
+  /* 和查词卡片同一套投影：看得出浮在字幕上面 */
+  box-shadow: var(--shadow-float);
+  /*
+    「遮盖选项」「播放选项」浮层淡入一次：硬切时看不清边界。
+    不位移不缩放（播放选项要量自己的位置），里面的开关和分段第一帧就能点；关闭是立刻的
+  */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
+  /*
+    不伸出窗口底边：自动字幕时这里多一段「补标点」，在矮窗口里可能装不下，
+    那时在浮层自己里面滚。272px ≈ 浮层顶边到窗口顶的距离再留一点余量。
+  */
+  max-height: calc(100vh - 272px);
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.ep-options .mask-bar {
+  gap: 8px 10px;
+}
+
+.ep-options-note {
+  margin: -8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ep-options .info-rows {
+  align-self: stretch;
+  padding: 0;
+}
+
+.ep-transcript-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ep-transcript-body {
+  /* 查词卡片相对它定位：卡片跟着字幕一起滚，又不占字幕流的位置（见 .ep-lookup[data-floating]） */
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  /*
+    跟随滚动是平滑还是直接到位由 TranscriptPanel 一处决定（用户自己换的句直接到位），
+    这里不写 scroll-behavior：写了的话连按十次 → 会有一栏字幕在后面追
+  */
+}
+
+/*
+  字幕准备好的那一刻：正文整块淡入一次（不逐句错开），余光看得到"好了"。
+  属性只挂 300ms，从生词本切回来不会重播。标题那一块不动，否则遮盖选项浮层会被字幕挡住
+*/
+.ep-transcript-body[data-just-ready] {
+  animation: mo-appear var(--mo-slow) var(--mo-out);
+}
+
+.ep-transcript-body[data-just-ready] .ex-note {
+  animation: none;
+}
+
+/*
+  一句一行。当前句是墨色 + 左边一条 2px 墨色竖线，其余句子浅一档。
+  **句子前面没有任何图标**；文字区域是文本光标——它是用来选词的，不是按钮。
+*/
+.ep-sentence {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  /* 右边让出滚动条的宽度：重播按钮贴着右沿的话会被叠上来的滚动条盖住，点不到 */
+  padding: 7px 16px 7px 14px;
+  border-left: 2px solid transparent;
+  color: var(--text-reading);
+  /*
+    换句是不对称的：新的当前句立刻变墨、立刻出竖线（下面那条 0ms），
+    刚离开的那一句慢半拍褪成灰，留下"从那里来"的痕迹。用过渡不用关键帧：连按时从当前值接着走，不会叠
+  */
+  transition:
+    color var(--mo-fast) var(--mo-out),
+    border-left-color var(--mo-fast) var(--mo-out);
+}
+
+.ep-sentence[data-active='true'] {
+  border-left-color: var(--text);
+  color: var(--text);
+  transition-duration: 0ms;
+}
+
+.ep-sentence-text {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--serif);
+  font-size: 19px;
+  line-height: 1.55;
+  cursor: text;
+}
+
+/* 换讲话人的记号由样式画，不进句子的文本（理由见 TranscriptPanel） */
+.ep-sentence[data-speaker-change='true'] .ep-sentence-text::before {
+  content: '>> ';
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ep-sentence[data-active='true'] .mask::before {
+  background: var(--mask-active);
+}
+
+/*
+  句尾的重播按钮（设计稿 Shadow / Lookup）：每一句右边留一个 26px 的位置，
+  鼠标移到这一句上或键盘聚焦到它时才显出来。
+
+  位置是一直留着的，只是平时透明。以前它跟在文字后面、显出来才占宽度，
+  文字刚好排满一行的句子一悬停就换行，拖选到一半脚下的词会跑。
+*/
+.ep-replay {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-top: 2px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.ep-sentence:hover .ep-replay,
+.ep-replay:focus-visible {
+  opacity: 1;
+}
+
+.ep-replay:hover {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.ep-replay:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.ep-transcript-foot {
+  flex: none;
+  margin: 0;
+  padding: 0 0 12px 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+
+/* 自检条在首屏最底下 */
+.ep-home > .selfcheck {
+  margin: 0;
+  padding-top: 12px;
+}
+
+/* ───────────────────────── 查词（Lookup） ───────────────────────── */
+
+/* 被查的词：全应用唯一的蓝色，一眼就是"你点的这个" */
+.ep-hit {
+  /* 蓝色和查词卡片都是点下去的同一帧出现、同一帧消失：不受句子褪色的影响，卡片也不写任何动效 */
+  transition: none;
+  padding: 0 3px;
+  margin: 0 -3px;
+  background: var(--select);
+  color: var(--on-select);
+}
+
+/* 结果卡片：墨色 1px 边框。字幕里那一张是浮层（下面 [data-floating]），搜索框上方那一张在排版流里 */
+.ep-lookup {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 12px 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--text);
+  background: var(--surface);
+  font-size: 14px;
+}
+
+.ep-lookup-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* 词、音标、朗读：一行放不下就把音标和朗读整体折到下一行 */
+.ep-lookup-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.ep-lookup-term {
+  min-width: 0;
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+/* 整句放不进标题的字号，独占一行，朗读排在它下面 */
+.ep-lookup-term[data-kind='sentence'] {
+  flex: 1 1 100%;
+  font-size: 17px;
+  font-weight: 400;
+}
+
+/* 音标不从中间断开，也不被压窄（压窄了会和朗读按钮叠在一起）：放不下就整格折行 */
+.ep-lookup-ipa {
+  flex: none;
+  max-width: 100%;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ep-lookup-head > button,
+.ep-lookup-kind {
+  flex: none;
+}
+
+/* 词本身不从中间断开（anywhere 会让它在挤的时候先被拆成两行） */
+.ep-lookup-term:not([data-kind='sentence']) {
+  overflow-wrap: break-word;
+}
+
+.ep-lookup-kind {
+  color: var(--muted);
+  font-size: 13px;
+  /* 和右边 32px 的关闭按钮、左边第一行的词对齐 */
+  line-height: 32px;
+}
+
+.ep-lookup-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ep-lookup-note .ep-link {
+  margin-left: 2px;
+}
+
+.ep-lookup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 已收藏：不再是"该按的那个键"，退成一句状态 */
+/*
+  收藏存上：墨底一下子变白底绿字像按钮坏了，过渡一下说明"还是这个按钮，它完成了"。
+  不透明度（保存中那一下的 0.4）一起过渡，不然会先闪一下全黑实底。
+  过渡只写在已收藏上，悬停照旧即时
+*/
+.ep-lookup .ep-btn.primary[data-saved='true'] {
+  border-color: var(--good-strong);
+  background: var(--surface);
+  color: var(--good-strong);
+  opacity: 1;
+  cursor: default;
+  transition:
+    background-color var(--mo-fast) var(--mo-out),
+    color var(--mo-fast) var(--mo-out),
+    border-color var(--mo-fast) var(--mo-out),
+    opacity var(--mo-fast) var(--mo-out);
+}
+
+.ep-lookup .dict {
+  margin: 0;
+  font-size: 15px;
+}
+
+.ep-lookup .explain {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.ep-lookup .alert.inline {
+  margin: 0;
+}
+
+.ep-lookup .vocab-cleanup {
+  margin: 0;
+}
+
+/*
+  字幕里的查词卡片：浮在被查的那一句正下方（放不下就正上方），盖住旁边的几句，
+  **不占字幕流的位置**——打开、关闭、内容变长变短，字幕里任何一句都不动。
+  浮起来的是外面那一层 .ep-lookup-float：fixed 定位，left / width / transform 由
+  LookupCard 的 placeFloating 按窗口坐标写；限高和上下（data-placement）写在卡片自己身上。
+  fixed 不受字幕栏 overflow 的裁切，卡片可以伸出字幕栏、盖住下面的提示和搜索框。
+
+  外观和「播放选项」「遮盖选项」两个浮层一套：白底、1px 墨线、同一个投影（--shadow-float），
+  另外多一个指向被查的词的小三角。和它们不同的是**没有淡入**：查词卡片是点下去那一帧就在、
+  关掉那一帧就没（见 .ep-hit）。
+*/
+.ep-lookup-float {
+  position: fixed;
+  top: 0;
+  left: 0;
+  /* 盖得住后面的句子和字幕栏下面的提示、搜索框：被遮的词的色块、当前句的样式都是定位过的，
+     不给层级会从卡片上透出来。比两个选项浮层（30）低一档：它们从头部垂下来时盖在卡片上面 */
+  z-index: 20;
+  box-sizing: border-box;
+  /*
+    左边让出 16px 给那条白（.ep-lookup-strip）。这一层自己透明、不接点击：
+    卡片伸出字幕栏时，左边那 16px 旁边是别的界面（「换一个视频」、搜索框），要照常看得见、点得到。
+    接点击的只有卡片、白条和小三角
+  */
+  padding-left: 16px;
+  pointer-events: none;
+}
+
+.ep-lookup-float > * {
+  pointer-events: auto;
+}
+
+/*
+  卡片左边那条白（不画线）：被盖住的句子如果是当前句，它左边那条 2px 的墨色竖线
+  会从卡片旁边露出来，像是"卡片底下那一句在播"。是真元素而不是影子——
+  影子不接点击，点在那条白上会点穿到底下被盖住的句子（双击就播放了它）。
+  只画在和字幕栏可视区重叠的那一段：top / bottom / height 由 placeFloating 写
+*/
+.ep-lookup-strip {
+  position: absolute;
+  left: 0;
+  width: 16px;
+  background: var(--surface);
+}
+
+.ep-lookup[data-floating] {
+  margin: 0;
+  box-sizing: border-box;
+  overflow-y: auto;
+  /* 卡片里滚到头了不接着滚字幕：滚的是讲解，不该把底下的句子带走 */
+  overscroll-behavior: contain;
+  box-shadow: var(--shadow-float);
+}
+
+/*
+  指向被查的词的小三角：一个转了 45° 的小方块，两条边是墨线、里面白，
+  中心压在卡片的上（或下）边框上——露在外面的半个是三角，压在卡片里的半个用白盖掉那一段边框，
+  三角和卡片的边框连成一条线。横坐标（left）由 placeFloating 写：对准被查的词的中点。
+  挂在外面那一层上而不是卡片里：卡片限高内滚，伸出卡片的部分会被裁掉。
+*/
+.ep-lookup-arrow {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  border: 1px solid var(--text);
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+  background: var(--surface);
+  /* 中心落在卡片 1px 上边框的正中（0.5px）：先把自己的中心挪到 left / top 那一点上再转 */
+  transform: translate(-50%, calc(-50% + 0.5px)) rotate(45deg);
+}
+
+/* 卡片在那一句上方：三角在卡片底边上，尖朝下 */
+.ep-lookup-float[data-placement='above'] .ep-lookup-arrow {
+  top: auto;
+  bottom: 0;
+  border-color: transparent var(--text) var(--text) transparent;
+  transform: translate(-50%, calc(50% - 0.5px)) rotate(45deg);
+}
+
+/*
+  限高内滚时标题行一直在顶上：至少关闭按钮够得着，也看得出查的是哪个词。
+  用负外边距把它撑到卡片的内边距上、自己补回内边距，带着白底盖住滚上来的正文
+  （包括它和下一块之间那 10px 的缝）。
+*/
+.ep-lookup[data-floating] > .ep-lookup-head {
+  position: sticky;
+  top: -16px;
+  z-index: 1;
+  margin: -16px -18px -10px;
+  padding: 16px 18px 10px;
+  background: var(--surface);
+}
+
+/* 只有图标的小方按钮：32px。.bordered 是次要按钮的样子，不带是纯图标（关闭） */
+.ep-icon-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.ep-icon-btn.bordered {
+  border: 1px solid var(--text);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.ep-icon-btn:hover:not(:disabled) {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.ep-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ep-icon-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.ep-icon-btn[data-speaking='true'] {
+  background: var(--text);
+  color: var(--surface);
+}
+
+/* 字幕栏最底下：手动查词。不起眼——一条只有底线的输入框 */
+.ep-dock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60%;
+  overflow-y: auto;
+  padding: 0 0 16px 16px;
+}
+
+.ep-dock .ep-lookup {
+  margin: 0;
+}
+
+.ep-dict-search input {
+  width: 100%;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.ep-dict-search input::placeholder {
+  color: var(--muted);
+}
+
+.ep-dict-search input:focus {
+  border-bottom-color: var(--text);
+}
+
+/* ───────────────────────── 还没开始播时盖在视频上的封面（PlayCover） ───────────────────────── */
+
+/*
+  盖住整个播放器（包括 YouTube 自己的红色播放键）。缩略图压暗，中间是我们的说法。
+  没有任何过渡：出现和消失都是立刻的，视频这一列不参与动效。
+*/
+.play-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--text);
+  color: var(--surface);
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.play-cover-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.35;
+}
+
+.play-cover-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.play-cover-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border: 2px solid var(--surface);
+  border-radius: 3px;
+}
+
+.play-cover:hover .play-cover-play {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.play-cover-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.play-cover-text .ep-kbd {
+  opacity: 1;
+  font-size: 12px;
+  line-height: 20px;
+  padding: 0 7px;
+}

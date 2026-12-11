@@ -72,7 +72,7 @@ beforeEach(() => {
   ;(globalThis as unknown as { window: unknown }).window = {
     api: {
       fetchCaptions,
-      // 遮盖 store 的 reshuffle / clearRevealed 不碰 IPC，这里不用给
+      // 遮盖 store 的 clearRevealed 不碰 IPC，这里不用给
     },
   }
   // store 是模块级单例，上一条用例的状态会漏到下一条

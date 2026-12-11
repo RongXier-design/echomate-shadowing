@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import {
@@ -7,7 +7,14 @@ import {
   expectNoFocusRing,
   expectReadFromCache,
   expectVisibleFocusRing,
+  goHome,
+  installFakeMic,
+  loadVideo,
+  micCalls,
+  playToEndOf,
+  positionMs,
   readDb,
+  replaySentence,
   test,
 } from './fixtures'
 import type { RecordingEntry, RecordingSaveResponse, RecordingUsage } from '@shared/types'
@@ -22,9 +29,9 @@ import type { RecordingEntry, RecordingSaveResponse, RecordingUsage } from '@sha
  * 落到磁盘上就是一个点开没声音的垃圾文件。
  * services/recordings.ts 的文件与 SQL 语义由 tests/unit/recordings.test.ts 覆盖。
  *
- * 这一组**不需要麦克风**：字节是渲染进程自己造的。
- * "音频从哪儿来"（真实模型真的交回了音频）由 tests/dev 那一层验——
- * 那里有真实的 Silero 和一段注入的真实语音。
+ * 这一组（IPC 契约、回听、空间上限）**不需要麦克风**：字节是渲染进程自己造的。
+ * "按回车真的把声音录下来了"在下面「手动录音」那一组验——那里给页面装一支假麦克风
+ * （合成的音频流，见 fixtures 的 installFakeMic），其余全走真实路径。
  *
  * 一次网络都不打。
  */
@@ -311,46 +318,52 @@ test('删除全部：表清空、目录没了、占用归零，返回删掉的�
 })
 
 /**
- * 设置页那一组（§6.1 / §6.5 / §6.7）。
+ * 设置里「录音最多占用」那一行（§6.1 / §6.5 / §6.7）。
  *
- * **默认关**是隐私承诺的一部分，所以正面钉住；隐私文案也钉——
- * 它和 electron-builder.yml 里那句是一对，改一处漏一处的话，
- * 应用里说"只在本机保存"而系统弹窗还写着"不会保存"。
+ * v2.2 去掉了这里的「开启跟读录音」开关：录音改成跟读时按回车手动开始，
+ * 任何时候都可以录，不需要先来设置页打开什么。这一组剩下的是上限档位、
+ * 占用和删除、隐私说明。
  */
-test.describe('设置页 · 跟读录音', () => {
+test.describe('设置页 · 录音最多占用', () => {
   const open = async (window: Page) => {
     await window.getByTestId('settings-open').click()
     await expect(window.getByTestId('record-settings')).toBeVisible()
   }
 
-  test('默认关着、上限默认 500MB，占用显示 0', async ({ window }) => {
+  test('没有开关；上限默认 500MB，占用显示 0', async ({ window }) => {
     await open(window)
 
     const group = window.getByTestId('record-settings')
-    await expect(group).toHaveAttribute('data-enabled', 'false')
+    await expect(window.getByTestId('record-enabled')).toHaveCount(0)
     await expect(group).toHaveAttribute('data-max-bytes', String(500 * 1024 * 1024))
-    await expect(window.getByTestId('record-enabled')).toHaveAttribute('data-on', 'false')
-    await expect(window.getByTestId('record-usage')).toContainText('0 MB')
+    await expect(group).toContainText('已用 0 MB')
+    await expect(window.getByTestId('record-usage')).toHaveText('0 MB')
     await expect(window.getByTestId(`record-max-${500 * 1024 * 1024}`)).toHaveAttribute(
       'data-selected',
       'true',
     )
   })
 
-  /** §6.5：开启录音就违背了"不会保存"，所以这一段必须说清存在哪、会不会上传 */
-  test('隐私文案说清楚了：只保存在本机、不上传、能一键删除', async ({ window }) => {
+  /**
+   * 这一行的说明只有设计稿（Settings.dc.html）那一句：什么时候才录、用了多少、满了怎么办。
+   * 「只存在本机、不会上传」那句承诺设计稿放在首次启动的麦克风那一屏（onboarding.spec 验），不在这里重复。
+   */
+  test('说明只有一句：按了才录、已用多少、满了会提醒；旁边就能一键清理', async ({ window }) => {
     await open(window)
 
-    const privacy = window.getByTestId('record-privacy')
-    await expect(privacy).toContainText('只保存在本机')
-    await expect(privacy).toContainText('不会上传')
-    await expect(privacy).toContainText('删除全部录音')
+    const desc = window.getByTestId('record-settings').locator('.setting-desc')
+    expect((await desc.textContent())?.replace(/\s+/g, ' ').trim()).toBe(
+      '录音由你在跟读时按 ↩ 开始和结束。已用 0 MB，满了会提醒你清理。',
+    )
+    await expect(window.getByTestId('record-privacy')).toHaveCount(0)
+    // "怎么删"由同一行里的按钮回答
+    await expect(window.getByTestId('record-settings').getByTestId('record-clear')).toHaveText('清理全部录音')
+    await expect(window.getByTestId('record-settings')).toContainText('按 ↩ 开始和结束')
   })
 
-  test('开关与档位存得住：关掉再打开设置页还是刚选的那一档', async ({ window }) => {
+  test('档位存得住：关掉再打开设置页还是刚选的那一档', async ({ window }) => {
     await open(window)
 
-    await window.getByTestId('record-enabled').click()
     await window.getByTestId(`record-max-${100 * 1024 * 1024}`).click()
     await expect(window.getByTestId('record-settings')).toHaveAttribute(
       'data-max-bytes',
@@ -360,18 +373,20 @@ test.describe('设置页 · 跟读录音', () => {
     await window.getByTestId('settings-close').click()
     await open(window)
 
-    await expect(window.getByTestId('record-enabled')).toHaveAttribute('data-on', 'true')
     await expect(window.getByTestId(`record-max-${100 * 1024 * 1024}`)).toHaveAttribute(
       'data-selected',
       'true',
     )
   })
 
-  /** 开一下录音不该顺手把 VAD 的四个键也写进库（§9 的补丁式写入） */
-  test('只开录音时，库里只多两行 shadow.record.*', async ({ window, userDataDir }) => {
+  /** 改一下上限只落这一个键（§9 的补丁式写入）；已经没有 shadow.record.enabled 和 shadow.vad.* 了 */
+  test('改上限时，库里只多一行 shadow.record.maxBytes', async ({ window, userDataDir }) => {
     await open(window)
-    await window.getByTestId('record-enabled').click()
-    await expect(window.getByTestId('record-enabled')).toHaveAttribute('data-on', 'true')
+    await window.getByTestId(`record-max-${100 * 1024 * 1024}`).click()
+    await expect(window.getByTestId('record-settings')).toHaveAttribute(
+      'data-max-bytes',
+      String(100 * 1024 * 1024),
+    )
 
     const keys = readDb(userDataDir, (db) =>
       (
@@ -380,7 +395,7 @@ test.describe('设置页 · 跟读录音', () => {
         }>
       ).map((r) => r.key),
     )
-    expect(keys).toEqual(['shadow.record.enabled', 'shadow.record.maxBytes'])
+    expect(keys).toEqual(['shadow.record.maxBytes'])
   })
 
   test('占用和删除按钮始终显示；删除前先确认，确认后归零', async ({ window, userDataDir }) => {
@@ -390,10 +405,12 @@ test.describe('设置页 · 跟读录音', () => {
     await open(window)
     // 读回来的占用是真实字节数（3KB → 显示 3 KB）
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-used-bytes', '3072')
-    await expect(window.getByTestId('record-usage')).toContainText('2 句')
+    await expect(window.getByTestId('record-settings')).toHaveAttribute('data-count', '2')
 
     // 不可恢复的操作：先确认
     await window.getByTestId('record-clear').click()
+    // 句数在确认框里说（那一行的说明只写占了多大）
+    await expect(window.getByTestId('record-confirm-text')).toContainText('全部 2 句录音')
     await expect(window.getByTestId('record-confirm-text')).toContainText('找不回来')
 
     // 先点取消：什么都不该少
@@ -413,36 +430,443 @@ test.describe('设置页 · 跟读录音', () => {
   })
 })
 
+const URL_A = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
+
+const bar = (window: Page) => window.locator('[data-testid="shadow-bar"]')
+
+async function openA(window: Page) {
+  await loadVideo(window, URL_A)
+  await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
+}
+
 /**
- * 回听 / 原声→我的 / 重录（v2-M4 §6.1 / §6.3，第 3 步）。
+ * 手动录音（v2.2，设计稿 Shadow 的「轮到你 / 正在录 / 录完了」三个状态）。
  *
- * 这一层**不需要麦克风**：录音直接通过 `recording:save` 预置进去，
- * 等价于"这一句已经录过了"。于是"按钮出不出现、播不播得响、
- * 四条退出路径干不干净"全都验得到，而不依赖这台机器有没有麦。
- * "音频真的来自模型"由 tests/dev 那一层验。
+ * 录音**完全由用户控制**：轮到用户时按「开始录音」或回车开始，再按一次结束，不会自动停。
+ * 没有录音开关——第一次按下时才请求麦克风权限。
+ *
+ * 麦克风是假的（installFakeMic：一个 440Hz 的合成音频流顶替 getUserMedia），
+ * 其余全是真实路径：AudioContext 采样 → 攒 PCM → 编 WAV → IPC 落盘 → 读回来播放。
+ * 所以这一组验得到"文件真的在盘上、真的是一段有声音的 WAV"。
+ */
+test.describe('手动录音', () => {
+  /** 加载视频、装上假麦克风、停在第 index 句的句末（轮到用户） */
+  async function yourTurn(window: Page, index = 1, mode: 'tone' | 'denied' | 'missing' = 'tone') {
+    await openA(window)
+    await installFakeMic(window, mode)
+    await playToEndOf(window, index)
+    await expect(bar(window)).toHaveAttribute('data-phase', 'turn')
+  }
+
+  const toggle = (window: Page) => window.getByTestId('record-toggle')
+
+  /** 读盘上那个 WAV：头是不是对的、采样率、有没有声音 */
+  function inspectWav(userDataDir: string, unitIndex: number) {
+    const file = join(recordingsDir(userDataDir), VIDEO, `${unitIndex}.wav`)
+    const buf = readFileSync(file)
+    const samples = new Int16Array(buf.buffer, buf.byteOffset + 44, (buf.length - 44) >> 1)
+    let peak = 0
+    for (const v of samples) peak = Math.max(peak, Math.abs(v))
+    return {
+      riff: buf.toString('ascii', 0, 4),
+      wave: buf.toString('ascii', 8, 12),
+      sampleRate: buf.readUInt32LE(24),
+      channels: buf.readUInt16LE(22),
+      seconds: samples.length / buf.readUInt32LE(24),
+      peak,
+    }
+  }
+
+  test('没在录时什么录音标记都不显示；按钮是「开始录音 ↩」，不碰麦克风', async ({ window }) => {
+    await yourTurn(window)
+
+    await expect(window.getByTestId('record-live')).toHaveCount(0)
+    await expect(window.getByTestId('record-done')).toHaveCount(0)
+    await expect(window.getByTestId('record-full')).toHaveCount(0)
+    await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+
+    await expect(toggle(window)).toBeEnabled()
+    expect((await toggle(window).textContent())?.replace(/\s+/g, ' ').trim()).toBe('开始录音 ↩')
+    await expect(window.getByTestId('shadow-hint')).toHaveText(
+      '想录下来和原声对比，按 ↩ 开始录音。不录也可以，读完按 Space 继续。',
+    )
+    // 录音键排在「重复本句」和「继续」之间
+    expect(
+      await bar(window)
+        .locator('.ep-shadow-actions button')
+        .evaluateAll((els) => els.map((b) => b.getAttribute('data-testid'))),
+    ).toEqual(['shadow-prev', 'shadow-repeat', 'record-toggle', 'shadow-continue', 'shadow-next'])
+
+    // 到这一步为止一次麦克风都没要过：权限弹窗只在第一次按下时出现
+    expect(await micCalls(window)).toBe(0)
+  })
+
+  /** 播放原声期间录进去的会是视频的声音，所以按钮是禁用的，回车也不起作用 */
+  test('播放原声期间不能开始录音：按钮禁用，回车也不开麦', async ({ window }) => {
+    await openA(window)
+    await installFakeMic(window)
+    await replaySentence(window, 1)
+    await expect(bar(window)).toHaveAttribute('data-phase', 'playing')
+
+    await expect(toggle(window)).toBeDisabled()
+    await window.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await window.keyboard.press('Enter')
+    await window.waitForTimeout(300)
+
+    await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+    expect(await micCalls(window)).toBe(0)
+  })
+
+  test('按回车开始：红色圆点 +「正在录 0:0N」+ 音量条，按钮变成红字红边的「结束录音」', { tag: '@smoke' }, async ({
+    window,
+  }) => {
+    await yourTurn(window)
+    await window.keyboard.press('Enter')
+
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    await expect(bar(window)).toHaveAttribute('data-phase', 'recording')
+    expect(await micCalls(window)).toBe(1)
+
+    // 状态：圆点 + 文字 + 音量条，都是红色
+    const live = window.getByTestId('record-live')
+    await expect(live).toContainText('正在录')
+    expect(await live.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(179, 38, 30)')
+    expect(
+      await live.locator('.ep-rec-dot').evaluate((el) => {
+        const cs = getComputedStyle(el)
+        return `${cs.backgroundColor} ${cs.borderRadius} ${cs.width}`
+      }),
+    ).toBe('rgb(179, 38, 30) 50% 10px')
+
+    // 时间真的在走
+    await expect(window.getByTestId('record-elapsed')).toHaveText('0:01', { timeout: 5000 })
+
+    // 音量条：六根，而且**真的在收音**（假麦克风一直在响，音量不该是 0）
+    const meter = window.getByTestId('record-meter')
+    await expect(meter.locator('span')).toHaveCount(6)
+    await expect
+      .poll(async () => Number(await meter.getAttribute('data-level')))
+      .toBeGreaterThan(10)
+    const heights = await meter
+      .locator('span')
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))
+    expect(Math.max(...heights)).toBeGreaterThan(8)
+
+    // 按钮
+    const btn = toggle(window)
+    expect((await btn.textContent())?.replace(/\s+/g, ' ').trim()).toBe('结束录音 ↩')
+    expect(
+      await btn.evaluate((el) => {
+        const cs = getComputedStyle(el)
+        return `${cs.color} ${cs.borderTopColor}`
+      }),
+    ).toBe('rgb(179, 38, 30) rgb(179, 38, 30)')
+
+    await expect(window.getByTestId('shadow-sub')).toHaveText('读完按 ↩ 结束')
+    await expect(window.getByTestId('shadow-hint')).toHaveText(
+      '麦克风开着。读完按 ↩ 结束录音，不会自动停。',
+    )
+    // 录的时候没有回听那一行
+    await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+
+    mkdirSync(SCREENSHOT_DIR, { recursive: true })
+    await window.screenshot({ path: join(SCREENSHOT_DIR, 'record-recording.png') })
+  })
+
+  /** 按住回车（很多人会当成"按住说话"）不该让麦克风反复开关：按键重复不算数 */
+  test('按住回车不放：只开一次麦，一直录着，松开再按一次才结束', async ({ window }) => {
+    await yourTurn(window)
+
+    await window.keyboard.down('Enter')
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    // 键已经按下时再 down，发出的是 repeat=true 的 keydown
+    for (let i = 0; i < 8; i++) {
+      await window.keyboard.down('Enter')
+      await window.waitForTimeout(40)
+    }
+    await window.keyboard.up('Enter')
+
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    expect(await micCalls(window)).toBe(1)
+
+    await window.keyboard.press('Enter')
+    await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+    expect(await micCalls(window)).toBe(1)
+  })
+
+  /**
+   * 跟读页切走只是隐藏，它的快捷键在看不见时不收键：不在离开时收尾的话，
+   * 麦克风一直开着，界面上却没有「正在录」，回车也停不掉。
+   */
+  for (const where of ['生词本', '复习', '设置'] as const) {
+    test(`录着的时候去${where}：录音就地结束并保存，不会一直开着麦`, async ({ window, userDataDir }) => {
+      await yourTurn(window)
+      await window.keyboard.press('Enter')
+      await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+      await window.waitForTimeout(800)
+
+      if (where === '设置') await window.getByTestId('settings-open').click()
+      else await window.getByTestId(where === '生词本' ? 'tab-vocab' : 'tab-review').click()
+
+      await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+      // 是保存，不是丢弃：这一句的录音在盘上
+      await expect.poll(() => existsSync(join(recordingsDir(userDataDir), VIDEO, '1.wav'))).toBe(true)
+
+      if (where === '设置') await window.keyboard.press('Escape')
+      else await window.getByTestId('tab-play').click()
+      await expect(bar(window)).toHaveAttribute('data-phase', 'done')
+      await expect(bar(window)).toHaveAttribute('data-index', '1')
+    })
+  }
+
+  /** 不会自动停：一直不出声、一直不按键，它就一直录着 */
+  test('不会自动停：等上几秒还在录，句子也没有自己往下走', async ({ window }) => {
+    await yourTurn(window)
+    await toggle(window).click()
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+
+    await window.waitForTimeout(3500)
+
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    await expect(bar(window)).toHaveAttribute('data-index', '1')
+    await expect(bar(window)).toHaveAttribute('data-paused', 'true')
+    await expect(window.getByTestId('record-elapsed')).toHaveText(/0:0[3-9]/)
+  })
+
+  test('再按回车结束：绿色对勾 +「已录下 N 秒」，按钮变「重录」，多出「回听」一行；盘上是一段有声音的 WAV', { tag: '@smoke' }, async ({
+    window,
+    userDataDir,
+  }) => {
+    await yourTurn(window)
+    await window.keyboard.press('Enter')
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    // 机器忙时麦克风真正开始收音会比界面变红晚几百毫秒：多录一会儿，下面「大于 1 秒」才不会卡在边上
+    await window.waitForTimeout(2200)
+    await window.keyboard.press('Enter')
+
+    await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+    await expect(bar(window)).toHaveAttribute('data-phase', 'done')
+    await expect(bar(window)).toHaveAttribute('data-record-unit', '1')
+
+    const done = window.getByTestId('record-done')
+    await expect(done).toHaveText(/^\s*已录下 \d\.\d 秒$/)
+    const shown = Number(((await done.textContent()) ?? '').match(/[\d.]+/)![0])
+    expect(shown).toBeGreaterThan(1)
+    expect(shown).toBeLessThan(4)
+    expect(await done.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(39, 119, 63)')
+    await expect(done.locator('svg')).toHaveAttribute('data-icon', 'check')
+    // 回听的两个按钮带实心的播放三角，不是 Lucide 的空心 play
+    for (const id of ['record-listen', 'record-compare']) {
+      const tri = window.getByTestId(id).locator('svg')
+      await expect(tri).toHaveAttribute('data-icon', 'play-solid')
+      await expect(tri).toHaveAttribute('fill', 'currentColor')
+    }
+
+    expect((await toggle(window).textContent())?.replace(/\s+/g, ' ').trim()).toBe('重录 ↩')
+    await expect(window.getByTestId('record-review-row')).toBeVisible()
+    await expect(window.getByTestId('record-listen')).toBeVisible()
+    await expect(window.getByTestId('record-compare')).toBeVisible()
+    await expect(window.getByTestId('shadow-sub')).toHaveText('听一下读得怎么样')
+    await expect(window.getByTestId('shadow-hint')).toHaveText(
+      '满意就按 Space 继续下一句，不满意按 ↩ 重录。',
+    )
+    // 还停在这一句上，没有自己往下走
+    await expect(bar(window)).toHaveAttribute('data-index', '1')
+    await expect(bar(window)).toHaveAttribute('data-paused', 'true')
+
+    // 索引：记在这一句名下，带着这一句当时的文本和起止时间
+    const entries = await list(window)
+    expect(entries.map((e) => e.unitIndex)).toEqual([1])
+    const row = window.getByTestId('sentence').nth(1)
+    expect(entries[0].text).toBe(((await row.textContent()) ?? '').trim())
+    expect(entries[0].startMs).toBe(Number(await row.getAttribute('data-start-ms')))
+    expect(Math.abs(entries[0].durationMs / 1000 - shown)).toBeLessThan(0.11)
+
+    // 盘上：真的是一个 16kHz 单声道 WAV，时长对得上，而且**有声音**
+    const wav = inspectWav(userDataDir, 1)
+    expect(wav.riff + wav.wave).toBe('RIFFWAVE')
+    expect(wav.sampleRate).toBe(16_000)
+    expect(wav.channels).toBe(1)
+    expect(Math.abs(wav.seconds - entries[0].durationMs / 1000)).toBeLessThan(0.1)
+    expect(wav.peak, '录下来的是一段静音').toBeGreaterThan(2000)
+
+    await window.screenshot({ path: join(SCREENSHOT_DIR, 'record-done.png') })
+  })
+
+  test('录完马上能听：「听我的」播的就是刚录的那一段', async ({ window }) => {
+    await yourTurn(window)
+    await toggle(window).click()
+    await window.waitForTimeout(1200)
+    await toggle(window).click()
+    await expect(window.getByTestId('record-listen')).toBeVisible()
+
+    await watchAudio(window)
+    await window.keyboard.press('l')
+
+    await expect.poll(async () => (await audioLog(window)).playing, { timeout: 10_000 }).toBe(true)
+    const log = await audioLog(window)
+    expect(log.error).toBeNull()
+    expect(log.src.startsWith('blob:')).toBe(true)
+    await expect.poll(async () => (await audioLog(window)).duration).toBeGreaterThan(0.8)
+  })
+
+  test('「重录」：再录一遍覆盖掉上一遍，每句只留最新一次', async ({ window, userDataDir }) => {
+    await yourTurn(window)
+    await toggle(window).click()
+    await window.waitForTimeout(2200)
+    await toggle(window).click()
+    await expect(window.getByTestId('record-done')).toBeVisible()
+    const first = (await list(window))[0]
+    expect(first.durationMs).toBeGreaterThan(1800)
+
+    // 重录：明显短一些的一遍
+    await window.keyboard.press('Enter')
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    // 重录的时候回听那一行收起来（放出来的声音会被录进去）
+    await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+    await window.waitForTimeout(700)
+    await window.keyboard.press('Enter')
+
+    await expect
+      .poll(async () => (await list(window))[0]?.durationMs ?? 0)
+      .toBeLessThan(first.durationMs - 500)
+    const entries = await list(window)
+    expect(entries).toHaveLength(1)
+    // 不是把两遍接在一起：盘上那个文件的时长就是第二遍的
+    expect(inspectWav(userDataDir, 1).seconds).toBeLessThan(first.durationMs / 1000 - 0.5)
+    expect(readdirSync(join(recordingsDir(userDataDir), VIDEO))).toEqual(['1.wav'])
+  })
+
+  /** 按「继续」/ 空格时如果正在录：先结束并保存，再继续 */
+  test('正在录的时候按空格：先结束并保存这一句，再播下一句', async ({ window }) => {
+    await yourTurn(window)
+    await window.keyboard.press('Enter')
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    await window.waitForTimeout(1000)
+
+    await window.keyboard.press('Space')
+
+    await expect(bar(window)).toHaveAttribute('data-index', '2')
+    await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+    await expect(window.getByTestId('record-live')).toHaveCount(0)
+    // 存在**上一句**名下，不是新的这一句
+    await expect.poll(async () => (await list(window)).map((e) => e.unitIndex)).toEqual([1])
+    expect((await list(window))[0].durationMs).toBeGreaterThan(700)
+
+    // 回到那一句：录音在，能回听
+    await playToEndOf(window, 1)
+    await expect(window.getByTestId('record-done')).toBeVisible()
+  })
+
+  test('正在录的时候点「上一句」或回首屏：录到的那一段照样存下来，麦克风关掉', async ({
+    window,
+  }) => {
+    await yourTurn(window, 2)
+    await toggle(window).click()
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    await window.waitForTimeout(800)
+    await window.getByTestId('shadow-prev').click()
+
+    await expect(bar(window)).toHaveAttribute('data-index', '1')
+    await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+    await expect.poll(async () => (await list(window)).map((e) => e.unitIndex)).toEqual([2])
+
+    await playToEndOf(window, 1)
+    await toggle(window).click()
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    await window.waitForTimeout(800)
+    await goHome(window)
+
+    await expect.poll(async () => (await list(window)).map((e) => e.unitIndex)).toEqual([1, 2])
+  })
+
+  test('录完一句再录下一句：各记各的', async ({ window }) => {
+    await yourTurn(window, 0)
+    await window.keyboard.press('Enter')
+    await window.waitForTimeout(600)
+    await window.keyboard.press('Enter')
+    await expect(window.getByTestId('record-done')).toBeVisible()
+
+    await playToEndOf(window, 1)
+    // 新的一句还没录：回到「开始录音」，没有「已录下」
+    await expect(bar(window)).toHaveAttribute('data-phase', 'turn')
+    await expect(window.getByTestId('record-done')).toHaveCount(0)
+    await window.keyboard.press('Enter')
+    await window.waitForTimeout(600)
+    await window.keyboard.press('Enter')
+
+    await expect.poll(async () => (await list(window)).map((e) => e.unitIndex)).toEqual([0, 1])
+  })
+
+  test.describe('麦克风拿不到', () => {
+    test('权限被拒：说清原因、这一句没法录、去哪儿开；状态回到「开始录音」', async ({ window }) => {
+      await yourTurn(window, 1, 'denied')
+      await window.keyboard.press('Enter')
+
+      const error = window.getByTestId('mic-error')
+      await expect(error).toBeVisible()
+      await expect(error).toContainText('没有麦克风权限')
+      await expect(error).toContainText('这一句没法录')
+      await expect(error).toContainText('系统设置')
+      await expect(window.getByTestId('mic-open-settings')).toBeVisible()
+      expect(await micCalls(window)).toBe(1)
+
+      await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+      await expect(bar(window)).toHaveAttribute('data-phase', 'turn')
+      await expect(window.getByTestId('record-live')).toHaveCount(0)
+      expect(await list(window)).toEqual([])
+      // 跟读照常：空格还能继续，提示跟着这一句一起收掉
+      await window.keyboard.press('Space')
+      await expect(bar(window)).toHaveAttribute('data-index', '2')
+      await expect(error).toHaveCount(0)
+    })
+
+    test('没有麦克风：说没找到可用的麦克风', async ({ window }) => {
+      await yourTurn(window, 1, 'missing')
+      await toggle(window).click()
+
+      await expect(window.getByTestId('mic-error')).toContainText('没找到可用的麦克风')
+      await expect(window.getByTestId('mic-error')).toContainText('这一句没法录')
+      await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+    })
+
+    /** 被拒之后去系统设置里开了权限，回来再按一次就该能录——不用重开应用 */
+    test('被拒之后再按一次会重新去要麦克风，拿到了就照常录', async ({ window }) => {
+      await yourTurn(window, 1, 'denied')
+      await window.keyboard.press('Enter')
+      await expect(window.getByTestId('mic-error')).toBeVisible()
+
+      await installFakeMic(window, 'tone')
+      await window.keyboard.press('Enter')
+
+      await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+      await expect(window.getByTestId('mic-error')).toHaveCount(0)
+    })
+  })
+})
+
+/**
+ * 回听：「听我的」/「原声接我的」（§6.1 / §6.3）。**只针对当前句**。
+ *
+ * 这一组的录音直接通过 `recording:save` 预置进去，等价于"这一句以前录过了"——
+ * 于是"按钮出不出现、播不播得响、几条退出路径干不干净"都验得到，时长也是确定的。
  *
  * ⚠️ 界面断言必须量到**用户真的听得到**：光看按钮状态会在
  * "src 没设上 / 字节坏了 / 自动播放被拦"这三种情况下全部假绿。
  */
-test.describe('回听与重录', () => {
-  const URL_A = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
-
+test.describe('回听', () => {
   /**
-   * 加载视频、给第 index 句预置一条录音、开跟读并停在那一句。
+   * 加载视频、给第 index 句预置一条录音、停在那一句的句末。
    *
    * ⚠️ 预置完要**再加载一次**。"哪几句有录音"是在字幕就绪那一刻读回来的
    * （player 的 setUnits → recording.loadForVideo），所以绕过界面直接写进库
-   * 之后，渲染层并不知道。第二次加载走的是"读本地库"那条路（不联网），
-   * 和用户重新打开一个视频完全一样。
+   * 之后，渲染层并不知道。第二次加载走的是"读本地库"那条路（不联网）。
    *
    * 录音的 meta 用的是**那一句真实的** startMs / endMs / 文本：
-   * 第 5 步的"断句变了就判失效"要拿它和当前单元比，预置一份假的会让那组用例
-   * 验的是另一回事。
+   * "断句变了就判失效"要拿它和当前单元比，预置一份假的会让那组用例验的是另一回事。
    */
   async function pausedWithRecording(window: Page, index = 0) {
-    await window.getByTestId('url-input').fill(URL_A)
-    await window.getByTestId('load-button').click()
-    await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
+    await openA(window)
 
     const el = window.getByTestId('sentence').nth(index)
     const startMs = Number(await el.getAttribute('data-start-ms'))
@@ -450,52 +874,44 @@ test.describe('回听与重录', () => {
     const text = (await el.textContent())?.trim() ?? ''
     await save(window, { unitIndex: index, bytes: toneWav(), text, startMs, endMs })
 
-    await window.getByTestId('url-input').fill(URL_A)
-    await window.getByTestId('load-button').click()
-    // 「读自本地库」= 第二次加载真的走完了（第一次是现抓的，没有这个徽章）
-    // v2-M5：它搬进了「更多…」浮层（§7.1 第 7 条），点开验完再收起来
+    await openA(window)
+    // 「读自本地库」= 第二次加载真的走完了（第一次是现抓的，没有它）
     await expectReadFromCache(window)
 
-    await window.getByTestId('shadow-toggle').click()
-    // 点这一句 → 它成为当前跟读句，再拖到句末让跟读停下来
-    await el.click()
-    const seek = window.getByTestId('seek')
-    const step = Number((await seek.getAttribute('step')) ?? 1)
-    await seek.fill(String(Math.max(0, Math.floor((endMs - 1200) / step) * step)))
-    await expect(window.locator('[data-testid="shadow-bar"][data-paused="true"]')).toBeVisible({
-      timeout: 20_000,
-    })
+    await playToEndOf(window, index)
     return { startMs, endMs }
   }
 
-  test('这一句有录音时才出现三个按钮；没录过的句子上一个都没有', async ({ window }) => {
+  const playing = (window: Page) =>
+    window.locator('[data-testid="player-status"][data-status="playing"]')
+
+  test('这一句有录音时才出现回听那一行；没录过的句子上没有', async ({ window }) => {
     await pausedWithRecording(window, 0)
 
     await expect(window.getByTestId('record-listen')).toBeVisible()
     await expect(window.getByTestId('record-compare')).toBeVisible()
-    await expect(window.getByTestId('record-redo')).toBeVisible()
+    await expect(window.getByTestId('record-done')).toBeVisible()
+    // 「重录」是第二行那个录音键，不在回听这一行里
+    await expect(window.getByTestId('record-toggle')).toContainText('重录')
 
-    // 换到没录过的下一句：按钮全收起来
-    await window.getByTestId('shadow-continue').click()
-    await expect(window.getByTestId('record-listen')).toHaveCount(0)
-    await expect(window.getByTestId('record-compare')).toHaveCount(0)
-    await expect(window.getByTestId('record-redo')).toHaveCount(0)
+    // 换到没录过的下一句：整行收起来
+    await playToEndOf(window, 1)
+    await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+    await expect(window.getByTestId('record-done')).toHaveCount(0)
+    await expect(window.getByTestId('record-toggle')).toContainText('开始录音')
   })
 
   /**
    * ⚠️ 本组最重要的一条：**用户真的听得到**。
    * `src` 是个 blob:、解码出了时长、而且 currentTime 真的在走。
    */
-  test('「听我的」：audio 真的拿到了录音数据并且播起来了', async ({ window }) => {
+  test('「听我的」：audio 真的拿到了录音数据并且播起来了', { tag: '@smoke' }, async ({ window }) => {
     await pausedWithRecording(window, 0)
     await watchAudio(window)
     await window.getByTestId('record-listen').click()
 
-    await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute(
-      'data-record',
-      'reviewing',
-    )
-    await expect(window.getByTestId('record-review-state')).toContainText('我的录音')
+    await expect(bar(window)).toHaveAttribute('data-review', 'mine:mine')
+    await expect(window.getByTestId('record-review-state')).toContainText('你的录音')
 
     // 真的开始播了（playing 事件），而且走了一段时间
     await expect.poll(async () => (await audioLog(window)).playing, { timeout: 10_000 }).toBe(true)
@@ -511,357 +927,201 @@ test.describe('回听与重录', () => {
     expect(log.maxReadyState).toBeGreaterThanOrEqual(2)
   })
 
-  /**
-   * 播完之后**停在当前句**（§6.3）。
-   *
-   * 这一层自动跟读是关着的（默认），所以验的是"视频没被往下带"：
-   * 还停在第 0 句、还是暂停、三个按钮回来了。
-   * 状态机那个 `standby` phase（它要防的是"听完随口一声就被自动续播走"）
-   * 只在自动跟读开着时才有意义，归 tests/dev 那一层验。
-   */
-  test('播完停在当前句：视频不往下走，按钮回来可以再听一次', async ({ window }) => {
+  test('L 键 = 听我的', async ({ window }) => {
     await pausedWithRecording(window, 0)
-    const bar = window.locator('[data-testid="shadow-bar"]')
-    await window.getByTestId('record-listen').click()
-
-    // 0.5 秒的录音，播完之后退出回听
-    await expect(bar).not.toHaveAttribute('data-record', 'reviewing', { timeout: 10_000 })
-    await expect(bar).toHaveAttribute('data-index', '0')
-    await expect(bar).toHaveAttribute('data-paused', 'true')
-    await expect(window.getByTestId('record-listen')).toBeVisible()
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
+    await watchAudio(window)
+    await window.keyboard.press('l')
+    await expect.poll(async () => (await audioLog(window)).playing, { timeout: 10_000 }).toBe(true)
+    await expect(bar(window)).toHaveAttribute('data-review', 'mine:mine')
   })
 
-  test('「原声→我的」：先回到句首播原声，到句末自动接上录音', async ({ window }) => {
+  /** 播完之后**停在当前句**（§6.3）：视频没被往下带，回听那一行还在，可以再听一次 */
+  test('播完停在当前句：视频不往下走，可以再听一次', async ({ window }) => {
+    await pausedWithRecording(window, 0)
+    await window.getByTestId('record-listen').click()
+    await expect(bar(window)).toHaveAttribute('data-review', 'mine:mine')
+
+    // 3 秒的录音，播完之后退出回听
+    await expect(bar(window)).toHaveAttribute('data-review', '', { timeout: 10_000 })
+    await expect(bar(window)).toHaveAttribute('data-index', '0')
+    await expect(bar(window)).toHaveAttribute('data-paused', 'true')
+    await expect(window.getByTestId('record-listen')).toBeVisible()
+    await expect(playing(window)).toHaveCount(0)
+  })
+
+  test('「原声接我的」按钮上标的是 O；C 是不显示的备用键，按了仍然有效', async ({ window }) => {
+    await pausedWithRecording(window, 0)
+    expect((await window.getByTestId('record-compare').textContent())?.replace(/\s+/g, ' ').trim()).toBe(
+      '原声接我的 O',
+    )
+    expect((await window.getByTestId('record-listen').textContent())?.replace(/\s+/g, ' ').trim()).toBe('听我的 L')
+
+    await window.keyboard.press('c')
+    await expect(bar(window)).toHaveAttribute('data-review', 'compare:original')
+    await expect(playing(window)).toBeVisible()
+  })
+
+  test('「原声接我的」（O 键）：先回到句首播原声，到句末自动接上录音', { tag: '@smoke' }, async ({ window }) => {
     const { startMs } = await pausedWithRecording(window, 0)
     await watchAudio(window)
-    await window.getByTestId('record-compare').click()
+    await window.keyboard.press('o')
 
     // 原声这一半：播放器回到句首并且在播。
     // 位置要 poll——seek 是发出去了，但 data-current-ms 要等下一次 200ms 轮询才回写
     await expect(window.getByTestId('record-review-state')).toContainText('原声')
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'true')
+    await expect(bar(window)).toHaveAttribute('data-review', 'compare:original')
+    await expect(playing(window)).toBeVisible()
     await expect
-      .poll(
-        async () =>
-          Math.abs(
-            Number(await window.getByTestId('controls').getAttribute('data-current-ms')) - startMs,
-          ),
-        { timeout: 10_000 },
-      )
+      .poll(async () => Math.abs((await positionMs(window)) - startMs), { timeout: 10_000 })
       .toBeLessThan(1500)
+    // 仍然算"停在这一句上"：不会因为原声在播就变成「正在播原声」、也不会往下走
+    await expect(bar(window)).toHaveAttribute('data-paused', 'true')
+    await expect(bar(window)).toHaveAttribute('data-index', '0')
 
     // 到句末 → 暂停视频、接上我的录音
-    await expect(window.getByTestId('record-review-state')).toContainText('我的录音', {
+    await expect(window.getByTestId('record-review-state')).toContainText('你的录音', {
       timeout: 20_000,
     })
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
+    await expect(playing(window)).toHaveCount(0)
     await expect
       .poll(async () => (await audioLog(window)).maxCurrentTime, { timeout: 10_000 })
       .toBeGreaterThan(0.1)
   })
 
-  test('「重录」：这一句的录音被删掉，回到等你开口，而且录完不会自动续播', async ({
-    window,
-    userDataDir,
-  }) => {
-    await pausedWithRecording(window, 0)
-    expect((await list(window)).map((e) => e.unitIndex)).toEqual([0])
-
-    await window.getByTestId('record-redo').click()
-
-    // 真的删了：索引、文件、占用三处一致
-    await expect.poll(async () => (await list(window)).length).toBe(0)
-    expect(existsSync(join(recordingsDir(userDataDir), VIDEO, '0.wav'))).toBe(false)
-    expect((await usage(window)).count).toBe(0)
-
-    // 按钮收起来（这一句现在没有录音了），仍然停在这一句
-    await expect(window.getByTestId('record-listen')).toHaveCount(0)
-    await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute('data-index', '0')
-    await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute('data-paused', 'true')
-  })
-
   /**
-   * **四条退出路径**（§6.3）。每条都要求：回听停下来、`<audio>` 真的不响了、
-   * 状态不残留。靠的是状态机那条"离开 reviewing 就收尾"，不是各自记得清。
+   * **退出路径**（§6.3）。每条都要求：回听停下来、`<audio>` 真的不响了、状态不残留。
+   * 靠的是"还停在当初开始回听的那一句上吗"这一条推导，不是各自记得清。
    */
   test.describe('退出回听', () => {
-    test('按「继续」：录音停下，跟读走到下一句', async ({ window }) => {
+    async function listening(window: Page) {
       await pausedWithRecording(window, 0)
       await window.getByTestId('record-listen').click()
       await expect.poll(async () => (await audioState(window))?.paused).toBe(false)
+    }
 
+    test('按「继续」：录音停下，跟读走到下一句', async ({ window }) => {
+      await listening(window)
       await window.getByTestId('shadow-continue').click()
 
       await expect.poll(async () => (await audioState(window))?.paused).toBe(true)
-      await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute('data-index', '1')
-      await expect(window.locator('[data-testid="shadow-bar"]')).not.toHaveAttribute(
-        'data-record',
-        'reviewing',
-      )
+      await expect(bar(window)).toHaveAttribute('data-index', '1')
+      await expect(bar(window)).toHaveAttribute('data-review', '')
     })
 
-    test('拖进度条：录音停下，回听状态不残留', async ({ window }) => {
-      await pausedWithRecording(window, 0)
-      await window.getByTestId('record-listen').click()
-      await expect.poll(async () => (await audioState(window))?.paused).toBe(false)
-
-      const seek = window.getByTestId('seek')
-      await seek.fill('60000')
+    test('按 → 跳到下一句：录音停下', async ({ window }) => {
+      await listening(window)
+      await window.keyboard.press('ArrowRight')
 
       await expect.poll(async () => (await audioState(window))?.paused).toBe(true)
-      await expect(window.locator('[data-testid="shadow-bar"]')).not.toHaveAttribute(
-        'data-record',
-        'reviewing',
-      )
-    })
-
-    test('关掉跟读模式：录音停下', async ({ window }) => {
-      await pausedWithRecording(window, 0)
-      await window.getByTestId('record-listen').click()
-      await expect.poll(async () => (await audioState(window))?.paused).toBe(false)
-
-      await window.getByTestId('shadow-toggle').click()
-
-      await expect.poll(async () => (await audioState(window))?.paused).toBe(true)
+      await expect(bar(window)).toHaveAttribute('data-review', '')
       await expect(window.getByTestId('record-listen')).toHaveCount(0)
     })
 
-    test('换视频：录音停下，新视频上没有残留的回听状态', async ({ window }) => {
-      await pausedWithRecording(window, 0)
-      await window.getByTestId('record-listen').click()
-      await expect.poll(async () => (await audioState(window))?.paused).toBe(false)
+    test('「重复本句」：录音停下，原声从句首播起', async ({ window }) => {
+      await listening(window)
+      await window.keyboard.press('ArrowDown')
 
-      await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=NQSjGEYAbJE')
-      await window.getByTestId('load-button').click()
+      await expect.poll(async () => (await audioState(window))?.paused).toBe(true)
+      await expect(bar(window)).toHaveAttribute('data-review', '')
+      await expect(bar(window)).toHaveAttribute('data-index', '0')
+      await expect(playing(window)).toBeVisible()
+    })
+
+    test('换视频：录音停下，新视频上没有残留的回听状态', async ({ window }) => {
+      await listening(window)
+
+      await loadVideo(window, 'https://www.youtube.com/watch?v=NQSjGEYAbJE')
       await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
       await expect.poll(async () => (await audioState(window))?.paused).toBe(true)
+      await expect(bar(window)).toHaveAttribute('data-review', '')
       await expect(window.getByTestId('record-listen')).toHaveCount(0)
     })
 
     test('点「停」：立刻停在当前句', async ({ window }) => {
-      await pausedWithRecording(window, 0)
-      await window.getByTestId('record-listen').click()
-      await expect.poll(async () => (await audioState(window))?.paused).toBe(false)
-
+      await listening(window)
       await window.getByTestId('record-stop').click()
 
       await expect.poll(async () => (await audioState(window))?.paused).toBe(true)
-      await expect(window.locator('[data-testid="shadow-bar"]')).not.toHaveAttribute(
-        'data-record',
-        'reviewing',
+      await expect(bar(window)).toHaveAttribute('data-review', '')
+      await expect(bar(window)).toHaveAttribute('data-index', '0')
+      await expect(bar(window)).toHaveAttribute('data-paused', 'true')
+    })
+
+    /** 原声那一半还在响的时候点「停」：视频也得停，不然它会一直播到结束 */
+    test('「原声接我的」播原声时点「停」：视频也停下', async ({ window }) => {
+      await pausedWithRecording(window, 0)
+      await window.getByTestId('record-compare').click()
+      await expect(playing(window)).toBeVisible()
+
+      await window.getByTestId('record-stop').click()
+
+      await expect(playing(window)).toHaveCount(0)
+      await expect(bar(window)).toHaveAttribute('data-review', '')
+      await expect(bar(window)).toHaveAttribute('data-paused', 'true')
+    })
+  })
+
+  /** 播放原声期间 L / O 不起作用：两个声音会叠在一起 */
+  test('播放原声期间按 L 不会放录音', async ({ window }) => {
+    await pausedWithRecording(window, 0)
+    await window.keyboard.press('ArrowDown')
+    await expect(playing(window)).toBeVisible()
+
+    await window.keyboard.press('l')
+    await window.waitForTimeout(400)
+    await expect(bar(window)).toHaveAttribute('data-review', '')
+    expect((await audioState(window))?.paused).toBe(true)
+  })
+
+  /**
+   * 断句变了之后对不上的录音不算数（§6.4）：停到那一句上，没有「已录下」、没有回听。
+   * 录音本身不删——判失效是"判断"，不是"清理"。
+   */
+  test('对不上的录音：停到那一句上不出现回听，录音键还是「开始录音」', async ({ window }) => {
+    await openA(window)
+    const texts = await window
+      .getByTestId('sentence')
+      .evaluateAll((els) =>
+        els.slice(0, 4).map((el) => ({
+          text: (el.textContent ?? '').trim(),
+          startMs: Number(el.getAttribute('data-start-ms')),
+          endMs: Number(el.getAttribute('data-end-ms')),
+        })),
       )
-      await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute('data-index', '0')
+    await save(window, { unitIndex: 1, bytes: toneWav(500), ...texts[1] }) // 有效
+    await save(window, {
+      unitIndex: 2,
+      bytes: toneWav(500),
+      ...texts[2],
+      text: '这一句在录的时候完全是另一段话', // 文本对不上 → 失效
     })
-  })
-})
-
-/**
- * 全文里逐句回听的麦克风图标 + 失效判定（v2-M4 §6.1 / §6.4，第 5 步）。
- *
- * 两条硬约束，都要**正面**验：
- *   · 图标只是播放入口——点它不改变当前跟读句、不跳转视频（§6.1）；
- *   · 失效的录音（断句变了）两处入口都不出现（§6.4）。
- */
-test.describe('全文里的麦克风图标', () => {
-  const URL_A = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
-
-  /** 读出第 index 句的真实 startMs / endMs / 文本 */
-  async function unitInfo(window: Page, index: number) {
-    const el = window.getByTestId('sentence').nth(index)
-    return {
-      startMs: Number(await el.getAttribute('data-start-ms')),
-      endMs: Number(await el.getAttribute('data-end-ms')),
-      text: (await el.textContent())?.trim() ?? '',
-    }
-  }
-
-  const icon = (window: Page, index: number) =>
-    window.locator(`[data-testid="record-icon"][data-index="${index}"]`)
-
-  /**
-   * 预置若干句录音，然后**重新加载一次**让索引被读回来
-   * （和上一组同一个理由：绕过界面写库之后渲染层并不知道）。
-   */
-  async function seed(
-    window: Page,
-    specs: Array<{ index: number; text?: string; startMs?: number }>,
-  ) {
-    await window.getByTestId('url-input').fill(URL_A)
-    await window.getByTestId('load-button').click()
-    await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
-
-    for (const spec of specs) {
-      const real = await unitInfo(window, spec.index)
-      await save(window, {
-        unitIndex: spec.index,
-        bytes: toneWav(),
-        text: spec.text ?? real.text,
-        startMs: spec.startMs ?? real.startMs,
-        endMs: real.endMs,
-      })
-    }
-
-    await window.getByTestId('url-input').fill(URL_A)
-    await window.getByTestId('load-button').click()
-    // v2-M5：「读自本地库」搬进了「更多…」浮层（§7.1 第 7 条），点开验完再收起来
-    await expectReadFromCache(window)
-  }
-
-  test('只有录过的句子旁边有图标，没录过的没有', async ({ window }) => {
-    await seed(window, [{ index: 1 }, { index: 3 }])
-
-    await expect(window.getByTestId('record-icon')).toHaveCount(2)
-    await expect(icon(window, 1)).toBeVisible()
-    await expect(icon(window, 3)).toBeVisible()
-    await expect(icon(window, 0)).toHaveCount(0)
-    await expect(icon(window, 2)).toHaveCount(0)
-  })
-
-  /**
-   * ⚠️ 回归点：图标**不能进这一句的文本**。
-   *
-   * 第一版把字符写成了文本子节点，于是 🎤 进了 `textContent`：
-   * 框选整句复制会多一个表情、查词上下文的兜底分支会把它送给模型、
-   * 落库的"录的时候这一句是什么样"也跟着变味（e2e:dev 当场变红）。
-   * 现在字符由 CSS 的 ::before 画（和句首 `>>` 同一条规矩）。
-   */
-  test('图标不进句子的文本：选中整句复制不会多出一个表情', async ({ window }) => {
-    await seed(window, [{ index: 1 }])
-    await expect(icon(window, 1)).toBeVisible()
-
-    const { text, inner } = await window.evaluate(() => {
-      const el = document.querySelectorAll('[data-testid="sentence"]')[1]
-      return { text: el.textContent ?? '', inner: el.querySelectorAll('button').length }
-    })
-    expect(inner, '图标按钮确实在这一句里面').toBe(1)
-    expect(text).not.toContain('🎤')
-    expect(text).not.toContain('🔊')
-    // 和落库时记下的文本逐字一致（§6.4 的失效判定就靠它）
-    const [entry] = await list(window)
-    expect(text.trim()).toBe(entry.text)
-  })
-
-  /**
-   * ⚠️ 本组重点一：**点图标真的播出了这一句的录音**。
-   * 光断言图标存在会在"src 没设上 / 字节坏了 / 自动播放被拦"三种情况下假绿。
-   */
-  test('点图标真的把这一句的录音播出来了', async ({ window }) => {
-    await seed(window, [{ index: 2 }])
-    await watchAudio(window)
-
-    await icon(window, 2).click()
-
-    await expect.poll(async () => (await audioLog(window)).playing, { timeout: 10_000 }).toBe(true)
-    await expect
-      .poll(async () => (await audioLog(window)).maxCurrentTime, { timeout: 10_000 })
-      .toBeGreaterThan(0.1)
-
-    const log = await audioLog(window)
-    expect(log.error, '解码/加载不该报错').toBeNull()
-    expect(log.src.startsWith('blob:'), `src 应该是 blob:，实际 ${log.src}`).toBe(true)
-    expect(log.duration).toBeGreaterThan(0.2)
-    // 图标自己也要显示"正在播这一句"
-    await expect(icon(window, 2)).toHaveAttribute('data-playing', 'true')
-  })
-
-  /**
-   * ⚠️ 本组重点二：**不改跟读状态、不跳转视频**（§6.1）。
-   * 外层那一句的 onClick 是「从这句重播」，不拦住事件冒泡的话，
-   * 点图标会顺手把视频跳走——而那是这条约束明说不该发生的事。
-   */
-  test('点图标不跳转视频、不改当前跟读句', async ({ window }) => {
-    await seed(window, [{ index: 2 }])
-
-    // 先把跟读停在第 0 句，并记下播放位置
-    await window.getByTestId('shadow-toggle').click()
-    await window.getByTestId('sentence').nth(0).click()
-    await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute('data-index', '0')
-    await window.getByTestId('play-toggle').click() // 暂停下来，位置就不动了
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
-    const before = Number(await window.getByTestId('controls').getAttribute('data-current-ms'))
-
-    await watchAudio(window)
-    await icon(window, 2).click()
-    await expect.poll(async () => (await audioLog(window)).playing, { timeout: 10_000 }).toBe(true)
-
-    // 当前跟读句还是第 0 句，视频没被播起来、位置也没跳
-    await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute('data-index', '0')
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
-    const after = Number(await window.getByTestId('controls').getAttribute('data-current-ms'))
-    expect(Math.abs(after - before)).toBeLessThan(500)
-  })
-
-  test('正在回听一句时点另一句的图标：先停掉上一条，再播新的', async ({ window }) => {
-    await seed(window, [{ index: 1 }, { index: 3 }])
-    await watchAudio(window)
-
-    await icon(window, 1).click()
-    await expect.poll(async () => (await audioLog(window)).playing, { timeout: 10_000 }).toBe(true)
-    await expect(icon(window, 1)).toHaveAttribute('data-playing', 'true')
-
-    await icon(window, 3).click()
-    // 播的是新的那一句（图标状态只会有一个为真）
-    await expect(icon(window, 3)).toHaveAttribute('data-playing', 'true')
-    await expect(icon(window, 1)).toHaveAttribute('data-playing', 'false')
-    await expect
-      .poll(async () => (await audioState(window))?.paused, { timeout: 10_000 })
-      .toBe(false)
-  })
-
-  /**
-   * 失效判定（§6.4）：录的时候那一句是什么样，和现在对不上就不认。
-   *
-   * 这里直接把一条录音的 `text` 存成别的内容，等价于"断句规则变了之后
-   * 这个编号已经是另一句话"——而那是真机上会发生、但在测试里很难
-   * 真的触发的情况（要改规则版本、重抓字幕）。
-   */
-  test('断句变了之后对不上的录音：图标不显示，当前句也不出现三个按钮', async ({ window }) => {
-    await seed(window, [
-      { index: 1 }, // 有效
-      { index: 2, text: '这一句在录的时候完全是另一段话' }, // 文本对不上 → 失效
-      { index: 3, startMs: 999_999 }, // 起点对不上 → 失效
-    ])
-
-    // 三条录音都在库里
+    await save(window, { unitIndex: 3, bytes: toneWav(500), ...texts[3], startMs: 999_999 }) // 起点对不上 → 失效
+    await openA(window)
     expect((await list(window)).map((e) => e.unitIndex)).toEqual([1, 2, 3])
-    // 但只有有效的那一条有图标
-    await expect(window.getByTestId('record-icon')).toHaveCount(1)
-    await expect(icon(window, 1)).toBeVisible()
 
-    // 跟读停到失效的那一句上：三个按钮一个都不出现
-    await window.getByTestId('shadow-toggle').click()
-    /**
-     * ⚠️ 这里**不 seek**，直接点那一句让它播到末尾自己停下来。
-     *
-     * 进度条的 step 是 1000ms，`fill()` 会把目标吸附到整秒——短句上
-     * 那一下会落到**上一句**里（实测：这一句起点 7100ms，吸附后是 7000ms），
-     * 于是跟读停在上一句、这条用例验的就是别的东西了。
-     * 这一句只有两秒，等它播完比算对齐简单也更稳。
-     */
-    await window.getByTestId('sentence').nth(2).click()
-    await expect(window.locator('[data-testid="shadow-bar"][data-paused="true"]')).toBeVisible({
-      timeout: 20_000,
-    })
-    await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute('data-index', '2')
-    await expect(window.getByTestId('record-listen')).toHaveCount(0)
-    await expect(window.getByTestId('record-compare')).toHaveCount(0)
-    await expect(window.getByTestId('record-redo')).toHaveCount(0)
+    await playToEndOf(window, 1)
+    await expect(window.getByTestId('record-review-row')).toBeVisible()
+
+    for (const i of [2, 3]) {
+      await playToEndOf(window, i)
+      await expect(bar(window)).toHaveAttribute('data-phase', 'turn')
+      await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+      await expect(window.getByTestId('record-done')).toHaveCount(0)
+      await expect(window.getByTestId('record-toggle')).toContainText('开始录音')
+    }
+    // 一条都没被删
+    expect((await list(window)).length).toBe(3)
   })
 
-  test('换视频之后，上一个视频的图标和正在播的录音都不残留', async ({ window }) => {
-    await seed(window, [{ index: 1 }])
-    await watchAudio(window)
-    await icon(window, 1).click()
-    await expect.poll(async () => (await audioLog(window)).playing, { timeout: 10_000 }).toBe(true)
-
-    await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=NQSjGEYAbJE')
-    await window.getByTestId('load-button').click()
+  test('换视频之后，上一个视频的回听入口不残留', async ({ window }) => {
+    await pausedWithRecording(window, 0)
+    await loadVideo(window, 'https://www.youtube.com/watch?v=NQSjGEYAbJE')
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
-    await expect(window.getByTestId('record-icon')).toHaveCount(0)
-    await expect.poll(async () => (await audioState(window))?.paused).toBe(true)
+    await playToEndOf(window, 0)
+    await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+    await expect(bar(window)).toHaveAttribute('data-record-unit', '')
   })
 })
 
@@ -880,7 +1140,7 @@ test.describe('全文里的麦克风图标', () => {
  *
  * · 验**契约**：到顶之后 `recording:save` 回 `ok:false / reason:'full'`，
  *   而且磁盘上一个字节都没多（§6.7 第 1 条）。
- * · 验**界面**：提示条、「取消」之后那个持续可见的徽标、「清理」的确认框、
+ * · 验**界面**：按了录音才出现的那条「这一句没有录上」、「清理全部录音」的确认框、
  *   改小上限立刻生效（§6.7 第 4、5 条）。
  * · **不**验"真的录到了一半然后被拒"——那要真实麦克风和真实语音，归 tests/dev。
  *
@@ -891,20 +1151,18 @@ test.describe('录音空间上限', () => {
   test.use({ recordMaxBytes: '4096,20480,40960,0' })
 
   const LIMIT_500MB = 20_480
-  const URL_A = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
-
   /** n 个字节的"录音"。内容不重要，这一组验的全是字节数 */
   const blob = (n: number) => new Array(n).fill(7)
 
-  /** 加载视频 + 开录音 + 开跟读模式。界面那几条用例的起点 */
+  /**
+   * 加载视频并打开设置页。界面那几条用例的起点。
+   * 占用是全局的，加载视频时不会重读——直接走 IPC 存进去的字节，
+   * 界面要等打开设置页（它挂载时读一次占用）才知道。
+   */
   async function armRecording(window: Page) {
-    await window.getByTestId('url-input').fill(URL_A)
-    await window.getByTestId('load-button').click()
-    await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
-
+    await openA(window)
     await window.getByTestId('settings-open').click()
-    await window.getByTestId('record-enabled').click()
-    await expect(window.getByTestId('record-enabled')).toHaveAttribute('data-on', 'true')
+    await expect(window.getByTestId('record-settings')).toBeVisible()
   }
 
   /**
@@ -961,7 +1219,7 @@ test.describe('录音空间上限', () => {
    * 这一条走的是**界面上那个档位按钮**，不是直接改环境变量：
    * "点了「不限」之后主进程真的不再判了"正是要验的那一步。
    */
-  test('选了「不限」：存到多大都不拒，也不弹提示条', async ({ window }) => {
+  test('选了「不限」：存到多大都不拒，设置里也不说满了', async ({ window }) => {
     await armRecording(window)
     await window.getByTestId('record-max-0').click()
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-max-bytes', '0')
@@ -974,66 +1232,62 @@ test.describe('录音空间上限', () => {
 
     // 占用远超任何限额档位，但「不限」下既不满也不提示
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-full', 'false')
-    await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
+    await expect(window.getByTestId('record-full-hint')).toHaveCount(0)
   })
 
   /**
-   * ⚠️ 本组重点三：**「取消」之后那个标记必须还在**（§6.7 第 5 条）。
+   * ⚠️ 本组重点三：**满了之后按录音，必须有话说**（§6.7 第 5 条 + 设计稿 Errors）。
    *
-   * 提示条关掉之后，徽标是唯一的迹象。没有它的话界面上一切如常，
-   * 而每一句都在被拒——用户以为自己在录，回头发现什么都没有。
+   * 满了之后每一句都会被拒。按了回车界面一切如常的话，用户以为自己在录，回头发现什么都没有。
+   * 所以：不开麦（录了也存不下），并且当场说"这一句没有录上"、怎么腾空间。
+   * 只是满了、还没人按录音时不说——那时这句话是假的。
    */
-  test('到顶弹提示条；点「取消」提示条消失，但跟读栏的标记还在', async ({ window }) => {
-    // 先把空间占满（开录音之前存：开录音那一下会把占用读回来）
+  test('到顶之后：设置里说满了；跟读时按回车不开麦，当场说这一句没有录上', async ({ window }) => {
+    // 先把空间占满
     await save(window, { unitIndex: 0, bytes: blob(LIMIT_500MB + 500) })
     await armRecording(window)
 
-    // 提示条：说清已占用、上限、以及"要清理"
-    const notice = window.getByTestId('record-limit-notice')
-    await expect(notice).toBeVisible()
-    await expect(window.getByTestId('record-limit-text')).toContainText('录音已占用')
-    await expect(window.getByTestId('record-limit-text')).toContainText('上限')
-    await expect(window.getByTestId('record-limit-text')).toContainText('清理')
-    // 设置页那一组也说了一句（用户来设置页多半正是因为"怎么不录了"）
+    // 设置里那一组说了一句（用户来设置多半正是因为"怎么不录了"）
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-full', 'true')
     await expect(window.getByTestId('record-full-hint')).toBeVisible()
-
     await window.getByTestId('settings-close').click()
-    await window.getByTestId('shadow-toggle').click()
 
-    // 徽标写着"已暂停"，而且跟读栏上挂出了 data-record-full
-    const badge = window.getByTestId('record-badge')
-    await expect(badge).toContainText('空间已满')
-    await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute(
-      'data-record-full',
-      'true',
-    )
+    await expect(bar(window)).toHaveAttribute('data-record-full', 'true')
+    await installFakeMic(window)
+    await playToEndOf(window, 1)
+    // 还没撞上：不说话；录音键不禁用（禁用了按下去没反应，没处问为什么）
+    await expect(window.getByTestId('record-full')).toHaveCount(0)
+    await expect(window.getByTestId('record-toggle')).toBeEnabled()
 
-    await window.getByTestId('record-limit-cancel').click()
+    await window.keyboard.press('Enter')
+    const note = window.getByTestId('record-full')
+    await expect(note).toBeVisible()
+    await expect(note).toContainText('这一句没有录上')
+    // 回车没有开麦：录了也存不下，而界面会写着「正在录」
+    await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+    expect(await micCalls(window)).toBe(0)
 
-    await expect(notice).toHaveCount(0)
-    // 关掉提示条**不改变任何事实**：标记还在，而且照旧拒
-    await expect(badge).toContainText('空间已满')
-    await expect(badge).toHaveAttribute('data-full', 'true')
+    // 说明一直在（换一句也在），而且主进程照旧拒
+    await window.keyboard.press('Space')
+    await expect(bar(window)).toHaveAttribute('data-index', '2')
+    await expect(note).toBeVisible()
     const res = await save(window, { unitIndex: 1, bytes: blob(100) })
     expect(res.ok).toBe(false)
   })
 
   /**
-   * ⚠️ 本组重点四：**「清理」走确认框，确认后录音恢复**（§6.7 第 4 条）。
-   *
-   * 入口走的是**徽标**（§6.7 第 5 条："点它可以清理"）——提示条已经被关掉了，
-   * 这时候徽标是唯一的入口，它必须真的点得动。
+   * ⚠️ 本组重点四：**「清理全部录音」走确认框，确认后录音恢复**（§6.7 第 4 条）。
    */
-  test('点徽标 → 确认框 → 确认后删掉全部录音，录音恢复', async ({ window, userDataDir }) => {
+  test('说明上的「清理全部录音」→ 确认框 → 确认后删掉全部录音，又能录了', async ({ window, userDataDir }) => {
     await save(window, { unitIndex: 0, bytes: blob(LIMIT_500MB + 500) })
     await armRecording(window)
     await window.getByTestId('settings-close').click()
-    await window.getByTestId('shadow-toggle').click()
-    await window.getByTestId('record-limit-cancel').click()
+    await playToEndOf(window, 1)
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('record-full')).toBeVisible()
 
     // 先走一遍"取消确认"：什么都不该少
-    await window.getByTestId('record-badge').click()
+    await window.getByTestId('record-full-clean').click()
     await expect(window.getByTestId('record-cleanup')).toBeVisible()
     // 默认焦点在「取消」上、看得出来（M7-5c，BACKLOG #76）：鼠标点开的，F4 在这里红
     await expectVisibleFocusRing(window.getByTestId('record-cleanup-cancel'))
@@ -1042,10 +1296,10 @@ test.describe('录音空间上限', () => {
     await window.getByTestId('record-cleanup-cancel').click()
     await expect(window.getByTestId('record-cleanup')).toHaveCount(0)
     expect((await usage(window)).count).toBe(1)
-    await expect(window.getByTestId('record-badge')).toContainText('空间已满')
+    await expect(window.getByTestId('record-full')).toBeVisible()
 
     // 这一次确认
-    await window.getByTestId('record-badge').click()
+    await window.getByTestId('record-full-clean').click()
     await window.getByTestId('record-cleanup-ok').click()
 
     // 真的删了：索引、文件、占用三处一致
@@ -1053,33 +1307,31 @@ test.describe('录音空间上限', () => {
     await expect.poll(async () => (await usage(window)).count).toBe(0)
     expect(existsSync(recordingsDir(userDataDir))).toBe(false)
 
-    // 不满了：徽标回到普通态、提示条不在、而且**真的又存得进去**
-    await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute(
-      'data-record-full',
-      'false',
-    )
-    await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
-    expect((await save(window, { unitIndex: 1, bytes: blob(100) })).ok).toBe(true)
+    // 不满了：说明自己收掉，而且**真的又存得进去**
+    await expect(bar(window)).toHaveAttribute('data-record-full', 'false')
+    await expect(window.getByTestId('record-full')).toHaveCount(0)
+    await expect(window.getByTestId('record-toggle')).toBeEnabled()
+    expect((await save(window, { unitIndex: 5, bytes: blob(100) })).ok).toBe(true)
   })
 
   /**
    * ⚠️ 本组重点五：**改小上限立刻生效**（§6.7 最后一行）。
    *
    * 8KB 的占用在 500MB 那一档（缩成 20KB）还没满，在 100MB 那一档（4KB）就满了。
-   * 点一下档位按钮，提示条当场出现、主进程当场开始拒——
+   * 点一下档位按钮，设置里当场说满了、主进程当场开始拒——
    * 不用重开应用、也不用等下一句。
    */
-  test('改小上限：当场弹提示条，下一句当场被拒', async ({ window }) => {
+  test('改小上限：设置里当场说满了，下一句当场被拒', async ({ window }) => {
     await save(window, { unitIndex: 0, bytes: blob(8000) })
     await armRecording(window)
 
     // 500MB 这一档下还有空间
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-full', 'false')
-    await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
+    await expect(window.getByTestId('record-full-hint')).toHaveCount(0)
 
     await window.getByTestId(`record-max-${100 * 1024 * 1024}`).click()
 
-    await expect(window.getByTestId('record-limit-notice')).toBeVisible()
+    await expect(window.getByTestId('record-full-hint')).toBeVisible()
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-full', 'true')
     const res = await save(window, { unitIndex: 1, bytes: blob(100) })
     expect(res.ok).toBe(false)
@@ -1088,49 +1340,45 @@ test.describe('录音空间上限', () => {
     // 反过来也成立：改回大档位，马上又能存（§6.7 没要求"清理才能恢复"——
     // 停止保存是"已用 ≥ 上限"算出来的，上限变大就自然不满了）
     await window.getByTestId(`record-max-${1024 * 1024 * 1024}`).click()
-    await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
+    await expect(window.getByTestId('record-full-hint')).toHaveCount(0)
     expect((await save(window, { unitIndex: 1, bytes: blob(100) })).ok).toBe(true)
   })
 
   /**
-   * ⚠️ 本组重点六：**删掉那个视频，占用立刻跟着降，录音自己恢复**
+   * ⚠️ 本组重点六：**删掉那个视频，占用立刻跟着降，"满了"的状态自己消失**
    * （§6.4 的保留策略 + §6.7，第 7 步）。
    *
    * 这是"清理"之外的第二条让空间降下来的路，而它**不经过录音那一侧的任何界面**——
-   * 用户删的是视频。不重读占用的话，删完明明已经低于上限，提示条还挂着、
-   * 录音还是暂停的（store/videos.ts 的 remove 里那一下 loadUsage 就是为此）。
+   * 用户删的是视频。不重读占用的话，删完明明已经低于上限，界面还当它是满的
+   * （store/videos.ts 的 remove 里那一下 loadUsage 就是为此）。
    */
-  test('从视频库删掉那个视频：占用立刻降下来，提示条消失，录音恢复', async ({
+  test('在「最近练过」里删掉那个视频：占用立刻降下来，不再算满，又能存了', async ({
     window,
     userDataDir,
   }) => {
     // A 上塞满录音，B 上也放一条（删 A 不该把 B 的带走）
-    await window.getByTestId('url-input').fill(URL_A)
-    await window.getByTestId('load-button').click()
-    await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
+    await openA(window)
     // ⚠️ 先存 B 那条小的，再用 A 那条大的把空间顶满——反过来的话
     // B 这一句会被当成"越线之后的下一句"而拒掉（§6.7），
     // 于是"别的视频的录音一个都不少"验的是一个压根不存在的文件
     await save(window, { videoId: 'NQSjGEYAbJE', unitIndex: 0, bytes: blob(200) })
     await save(window, { unitIndex: 0, bytes: blob(LIMIT_500MB + 500) })
 
-    // 换到 B（于是删 A 的时候它不是"正在播的那个"，这条路更简单）
-    await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=NQSjGEYAbJE')
-    await window.getByTestId('load-button').click()
-    await expect(window.getByTestId('library-item')).toHaveCount(2)
+    await loadVideo(window, 'https://www.youtube.com/watch?v=NQSjGEYAbJE')
+    await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
     await window.getByTestId('settings-open').click()
-    await window.getByTestId('record-enabled').click()
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-full', 'true')
     await window.getByTestId('settings-close').click()
-    await expect(window.getByTestId('record-limit-notice')).toBeVisible()
+    await expect(bar(window)).toHaveAttribute('data-record-full', 'true')
 
-    // 在视频库里勾掉 A 并删除（走确认框那条真实的路）
+    // 回首屏，在「最近练过」里删掉 A（走确认框那条真实的路）
+    await goHome(window)
+    await expect(window.getByTestId('library-item')).toHaveCount(2)
     await window
       .locator('[data-testid="library-item"][data-video-id="UF8uR6Z6KLc"]')
-      .getByTestId('library-check')
-      .check()
-    await window.getByTestId('library-remove').click()
+      .getByTestId('library-remove')
+      .click()
     await window.getByTestId('library-confirm-ok').click()
     await expect(window.getByTestId('library-item')).toHaveCount(1)
 
@@ -1138,31 +1386,13 @@ test.describe('录音空间上限', () => {
     expect(existsSync(join(recordingsDir(userDataDir), VIDEO))).toBe(false)
     expect(readdirSync(join(recordingsDir(userDataDir), 'NQSjGEYAbJE'))).toEqual(['0.wav'])
 
-    // 占用立刻降到只剩 B 那条 → 不满了 → 提示条自己消失、录音恢复
+    // 占用立刻降到只剩 B 那条 → 不满了 → 又存得进去；再打开视频，跟读控制也不再当它是满的
     await expect.poll(async () => (await usage(window)).bytes).toBe(200)
-    await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
     expect((await save(window, { videoId: 'NQSjGEYAbJE', unitIndex: 1, bytes: blob(100) })).ok).toBe(
       true,
     )
-  })
-
-  /**
-   * 录音**关着**的人不该看到这条提示条。
-   *
-   * 他盘上可能确实躺着超过上限的旧录音，但**没有任何东西正在被拒**——
-   * 这时候横一条"需要清理后才能继续录音"是纯噪音，还会把他推去删掉
-   * 自己还想留着的录音。要清理，设置页一直都在。
-   */
-  test('录音关着时不弹提示条，但设置页照样显示占用和删除按钮', async ({ window }) => {
-    await save(window, { unitIndex: 0, bytes: blob(LIMIT_500MB + 500) })
-
-    await window.getByTestId('settings-open').click()
-    await expect(window.getByTestId('record-settings')).toHaveAttribute('data-enabled', 'false')
-
-    await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
-    // §6.7 最后一行：占用和「删除全部录音」始终显示，和上限、和开关都无关
-    await expect(window.getByTestId('record-usage')).toContainText('1 句')
-    await expect(window.getByTestId('record-clear')).toBeEnabled()
+    await loadVideo(window, 'https://www.youtube.com/watch?v=NQSjGEYAbJE')
+    await expect(bar(window)).toHaveAttribute('data-record-full', 'false')
   })
 })
 
@@ -1171,64 +1401,64 @@ test.describe('录音空间上限', () => {
  *
  * 这一组和上面那些的区别只有一个，但很要紧：录音是在**应用启动之前**就
  * 躺在 userData 里的（`seedRecordings`，见 fixtures.ts）。
- * 上面那些用例都是"先存、再去设置页开开关"，走的是**开关那一下顺带读占用**
- * 那条路；而真实用户是昨天录满的、今天打开应用——那条路上没有任何开关被动过，
+ * 上面那些用例都是"先存、再打开设置页"，走的是**设置页挂载时顺带读占用**
+ * 那条路；而真实用户是昨天录满的、今天打开应用——那条路上什么都没被点过，
  * 占用只能来自启动时那一次读（player.ts 的 loadShadowConfig）。
  *
- * 漏了这条路的后果：用户打开应用，界面上一切如常（录音开关亮着「已开启 ✓」），
- * 而每一句都在被主进程拒掉。
+ * 漏了这条路的后果：用户打开应用，界面上一切如常，按回车录了一句，
+ * 而那一句被主进程拒掉了。
  */
 test.describe('一启动就已经满了', () => {
-  // 上限 100MB 那一档缩成 20KB；种 3 条 × 8KB = 24KB，开着录音
+  // 上限 100MB 那一档缩成 20KB；种 3 条 × 8KB = 24KB
   test.use({
     recordMaxBytes: '20480,40960,81920,0',
     seedRecordings: { files: 3, bytesEach: 8192, maxBytes: 100 * 1024 * 1024 },
   })
 
-  test('什么开关都不碰：提示条直接在，而且新录音真的存不进去', async ({ window }) => {
-    // ⚠️ 这一条的全部重点是"没有任何前置操作"——没开设置页、没点开关、没加载视频
-    await expect(window.getByTestId('record-limit-notice')).toBeVisible()
-    await expect(window.getByTestId('record-limit-text')).toContainText('24 KB')
-    await expect(window.getByTestId('record-limit-text')).toContainText('20 KB')
+  test('什么开关都不碰：新录音从第一句起就存不进去', async ({ window }) => {
+    // ⚠️ 这一条的全部重点是"没有任何前置操作"——没开设置、没加载视频
+    await expect(window.getByTestId('url-input')).toBeVisible()
 
-    // 主进程那一侧也是从第一句就拒（放行记号不过夜，§6.7）
+    // 主进程那一侧从第一句就拒（放行记号不过夜，§6.7）
     const res = await save(window, { unitIndex: 99, bytes: [1, 2, 3, 4] })
     expect(res.ok).toBe(false)
     if (!res.ok) expect(res.reason).toBe('full')
+    expect(await usage(window)).toMatchObject({ bytes: 24_576, maxBytes: 20_480 })
 
     // 种进去的三条一条不少（启动时的对账没把它们当成残留清掉）
     expect((await usage(window)).count).toBe(3)
     expect((await list(window)).map((e) => e.unitIndex)).toEqual([0, 1, 2])
   })
 
-  test('跟读栏的标记一起来就说"已暂停"，不说"正在录"', async ({ window }) => {
-    await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=UF8uR6Z6KLc')
-    await window.getByTestId('load-button').click()
-    await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
-    await window.getByTestId('shadow-toggle').click()
+  /**
+   * 界面知道"满了"靠的是启动时那一次读占用：没读到的话，按回车会真的开麦、录完才被拒。
+   * 这里什么设置都没碰过，所以 `data-record-full` 只能来自启动时那一次。
+   */
+  test('跟读控制一起来就知道满了：按录音不开麦，说这一句没有录上', async ({ window }) => {
+    await openA(window)
+    await installFakeMic(window)
+    await playToEndOf(window, 5)
 
-    const badge = window.getByTestId('record-badge')
-    await expect(badge).toContainText('空间已满')
-    await expect(badge).not.toContainText('正在录')
-    await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute(
-      'data-record-full',
-      'true',
-    )
+    await expect(bar(window)).toHaveAttribute('data-record-full', 'true')
+    await expect(window.getByTestId('record-full')).toHaveCount(0)
+
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('record-full')).toContainText('录音已经占满 20 KB，这一句没有录上')
+    expect(await micCalls(window)).toBe(0)
+    await expect(window.getByTestId('record-live')).toHaveCount(0)
   })
 })
 
 /**
  * 断句真的变了之后，旧录音的入口消失（§6.4 最后一条，第 5 步的失效判定）。
  *
- * 上面「全文里的麦克风图标」那一组是**假装**断句变了（存录音的时候就把 text
+ * 上面「回听」那一组里有一条是**假装**断句变了（存录音的时候就把 text
  * 写成别的内容）。这一条走的是**真实那条路**：在设置页改「断句停顿」，
  * 重新加载视频 → 主进程拿新参数重切 → 句子编号和文本整体错位。
  * 两条都要有：假装那条能精确地只错一句（验判据本身），真实这条验的是
  * "这条路真的会让它失效"——而真机上用户就是这么触发的（调参数 / 重新补标点）。
  */
 test.describe('断句参数改了之后', () => {
-  const URL_A = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
-
   /**
    * ⚠️ **这一组必须用没补标点的字幕**（实测，2026-10-16）。
    *
@@ -1238,17 +1468,11 @@ test.describe('断句参数改了之后', () => {
    *   · 没补标点 → 150→14、500→14、1000→**7**、2000→5。
    *
    * 也就是说：**真机上对一个已补标点的视频调 pauseMs，旧录音不会失效**
-   * （断句压根没变，图标照常在——而这是对的，§6C ⑪：这一句没变就仍然有效）。
+   * （断句压根没变，回听照常在——而这是对的，§6C ⑪：这一句没变就仍然有效）。
    * 想在真机上触发失效判定，得点「重新补标点」让文本本身变。
    * 用补过标点的替身写这一组的话，断言会在一个什么都没重切的视频上假绿。
    */
   test.use({ punctuate: false })
-
-  const openA = async (window: Page) => {
-    await window.getByTestId('url-input').fill(URL_A)
-    await window.getByTestId('load-button').click()
-    await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
-  }
 
   /** 把断句停顿设成 pauseMs，重新加载，返回当前所有单元 */
   async function segmentAt(window: Page, pauseMs: number) {
@@ -1269,8 +1493,14 @@ test.describe('断句参数改了之后', () => {
     )
   }
 
-  const icon = (window: Page, index: number) =>
-    window.locator(`[data-testid="record-icon"][data-index="${index}"]`)
+  /**
+   * 这一句的录音**现在还算不算数**：停到它的句末，看有没有回听那一行。
+   * （v2.2 之前看的是全文里那个麦克风图标；图标去掉了，回听只针对当前句。）
+   */
+  async function hasReview(window: Page, index: number): Promise<boolean> {
+    await playToEndOf(window, index)
+    return (await window.getByTestId('record-review-row').count()) === 1
+  }
 
   /**
    * ⚠️ 这条用例**自己算出**哪些编号真的错位了、哪些恰好没变，
@@ -1279,7 +1509,7 @@ test.describe('断句参数改了之后', () => {
    * 于是"图标全消失"那种断言会红，而产品行为完全正确（§6C ⑪：
    * 这一句没变就仍然有效，不该因为参数动过就把好录音一律作废）。
    */
-  test('改断句停顿 → 重新加载：对不上的图标消失，恰好没变的那一句还在', async ({ window }) => {
+  test('改断句停顿 → 重新加载：对不上的那几句没有回听了，恰好没变的那一句还在', async ({ window }) => {
     await openA(window)
     const before = await segmentAt(window, 500)
     const after = await segmentAt(window, 1000)
@@ -1310,18 +1540,19 @@ test.describe('断句参数改了之后', () => {
         endMs: before[i].endMs,
       })
     }
-    // 重新加载一次让索引被读回来，三条都该有图标
+    // 重新加载一次让索引被读回来，三条都该能回听
     await openA(window)
-    await expect(icon(window, badA)).toBeVisible()
-    await expect(icon(window, good)).toBeVisible()
+    expect(await hasReview(window, badA)).toBe(true)
+    expect(await hasReview(window, good)).toBe(true)
 
-    await segmentAt(window, 1000)
+    const now = await segmentAt(window, 1000)
 
-    // 错位的那两条：图标没了，停到那一句上三个按钮也不出现
-    await expect(icon(window, badA)).toHaveCount(0)
-    await expect(icon(window, badB)).toHaveCount(0)
+    // 错位的那两条：停到那一句上没有回听（编号还在范围内的才停得上去）
+    for (const i of new Set([badA, badB])) {
+      if (i < now.length) expect(await hasReview(window, i), `第 ${i} 句`).toBe(false)
+    }
     // 恰好没变的那一条：照常能听（§6C ⑪）
-    await expect(icon(window, good)).toBeVisible()
+    expect(await hasReview(window, good)).toBe(true)
 
     // ⚠️ 录音**一条都没被删**：失效是"判断"，不是"清理"。
     // 用户把参数调回去还能听回来（下面那一步就验这个）
@@ -1329,27 +1560,27 @@ test.describe('断句参数改了之后', () => {
 
     // 调回 500 → 又对得上了
     await segmentAt(window, 500)
-    await expect(icon(window, badA)).toBeVisible()
-    await expect(icon(window, badB)).toBeVisible()
-    await expect(icon(window, good)).toBeVisible()
+    expect(await hasReview(window, badA)).toBe(true)
+    expect(await hasReview(window, badB)).toBe(true)
+    expect(await hasReview(window, good)).toBe(true)
   })
 })
 
 /**
  * 文案与版面截图（v2-M4 §6.1 / §6.5 / §6.7）。
  *
- * 四处要给人读的地方：设置页那一组（含隐私说明、四档上限、已占用）、
- * 到顶的提示条、「清理」的确认弹窗、跟读栏那个"录音已暂停"的徽标。
+ * 三处要给人读的地方：设置里那一组（含隐私说明、四档上限、已占用）、
+ * 跟读控制里那条「录音已经占满」的说明、「清理全部录音」的确认弹窗。
  *
  * ## 为什么这一组**不用** SHADOW_RECORD_MAX_BYTES
  *
- * 测试缝会把上限缩成 KB 量级，于是提示条上写的是"达到你设置的上限 4 KB"，
+ * 测试缝会把上限缩成 KB 量级，于是说明上写的是"录音已经占满 4 KB"，
  * 而设置页那四个档位高亮的仍是「500 MB」——截图上这两个数**互相打脸**，
  * 读文案的人没法判断哪个才是产品真实的样子。
  *
  * 所以这里反过来：**种 105 MB 真录音 + 上限选 100 MB 那一档**（都是真实值），
  * 一个测试缝都不用。写 105MB 进临时目录只要几百毫秒，而截图上每一个数
- * 都是用户真会看到的（"已占用 105 MB（21 句）"、"达到你设置的上限 100 MB"）。
+ * 都是用户真会看到的（"已占用 105 MB（21 句）"、"录音已经占满 100 MB"）。
  *
  * 断言和截图一起留着：光截图的用例退化成"永远绿"，而这几句话是
  * §6.5 的隐私承诺和 §6.7 的上限说明，改坏了必须有人拦住。
@@ -1368,23 +1599,14 @@ test.describe('文案截图', () => {
     return path
   }
 
-  test('提示条 / 设置页 / 确认弹窗 / 已暂停徽标：文案与版面', async ({ window }) => {
-    // ── 1. 提示条（一启动就在，什么都不用点）──
-    const notice = window.getByTestId('record-limit-notice')
-    await expect(notice).toBeVisible()
-    await expect(window.getByTestId('record-limit-text')).toContainText('录音已占用 105 MB')
-    await expect(window.getByTestId('record-limit-text')).toContainText('上限 100 MB')
-    await expect(window.getByTestId('record-limit-text')).toContainText('需要清理后才能继续录音')
-    await shotOf(window, 'record-limit-notice', 'record-limit-notice')
-
-    // ── 2. 设置页「跟读录音」那一组 ──
+  test('设置 / 空间已满的说明 / 确认弹窗：文案与版面', async ({ window }) => {
+    // ── 1. 设置里「录音最多占用」那一行 ──
     await window.getByTestId('settings-open').click()
     const group = window.getByTestId('record-settings')
     await expect(group).toBeVisible()
-    // 隐私承诺（§6.5）：存在哪、会不会上传、怎么删，三件事都要说到
-    await expect(window.getByTestId('record-privacy')).toContainText('只保存在本机')
-    await expect(window.getByTestId('record-privacy')).toContainText('不会上传')
-    await expect(window.getByTestId('record-usage')).toContainText('105 MB（21 句）')
+    await expect(group).toContainText('录音由你在跟读时按 ↩ 开始和结束')
+    await expect(window.getByTestId('record-usage')).toHaveText('105 MB')
+    await expect(group).toHaveAttribute('data-count', '21')
     await expect(window.getByTestId('record-full-hint')).toContainText('新录音不会再保存')
     await expect(window.getByTestId(`record-max-${100 * 1024 * 1024}`)).toHaveAttribute(
       'data-selected',
@@ -1393,8 +1615,18 @@ test.describe('文案截图', () => {
     await shotOf(window, 'record-settings', 'record-settings-group')
     await window.getByTestId('settings-close').click()
 
-    // ── 3. 「清理」的确认弹窗 ──
-    await window.getByTestId('record-limit-clean').click()
+    // ── 2. 跟读时按了录音：说这一句没有录上（设计稿 Errors）──
+    await openA(window)
+    await playToEndOf(window, 1)
+    await window.getByTestId('record-toggle').click()
+    const note = window.getByTestId('record-full')
+    // 上限说的是用户选的那个档位名
+    await expect(window.getByTestId('record-full-title')).toHaveText('录音已经占满 100 MB，这一句没有录上')
+    await expect(note).toContainText('清理后就能接着录。只删录音，字幕、生词和学习时长都不动。')
+    await shotOf(window, 'shadow-bar', 'record-full-note')
+
+    // ── 3. 「清理全部录音」的确认弹窗 ──
+    await window.getByTestId('record-full-clean').click()
     const modal = window.getByTestId('record-cleanup')
     await expect(modal).toBeVisible()
     await expect(window.getByTestId('record-cleanup-text')).toContainText('全部 21 句录音（105 MB）')
@@ -1404,17 +1636,6 @@ test.describe('文案截图', () => {
     // 不真删：这条用例是来读文案的
     await window.getByTestId('record-cleanup-cancel').click()
     await expect(modal).toHaveCount(0)
-
-    // ── 4. 跟读栏那个"录音已暂停"的徽标 ──
-    // 「取消」掉提示条，于是徽标成了唯一的迹象（§6.7 第 5 条就是这个场景）
-    await window.getByTestId('record-limit-cancel').click()
-    await expect(notice).toHaveCount(0)
-
-    await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=UF8uR6Z6KLc')
-    await window.getByTestId('load-button').click()
-    await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
-    await window.getByTestId('shadow-toggle').click()
-    await expect(window.getByTestId('record-badge')).toContainText('录音已暂停：空间已满')
-    await shotOf(window, 'shadow-bar', 'record-paused-badge')
+    await expect(note).toBeVisible()
   })
 })

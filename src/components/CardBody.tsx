@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { splitBold } from '@shared/explain-notice'
 import type { DictLookupResult, LookupCard as Card } from '@shared/types'
+import { Icon } from './Icon'
 import { useSpeechStore } from '../store/speech'
 
 /**
@@ -62,14 +63,42 @@ export function SpeakButton({ text, label = '朗读' }: { text: string; label?: 
   return (
     <button
       type="button"
-      className="badge"
+      className="badge speak-btn"
       data-testid="speak"
       data-speaking={speaking}
       title="系统朗读（离线）"
       disabled={voice !== 'ready'}
       onClick={() => speak(text)}
     >
-      🔊 {speaking ? '朗读中…' : label}
+      <Icon name="volume-2" size={14} />
+      {speaking ? '朗读中…' : label}
+    </button>
+  )
+}
+
+/**
+ * 只有图标的朗读按钮（v2.2，查词卡片标题行里那个 32px 的小方按钮）。
+ *
+ * 和上面的 SpeakButton 是同一件事、同一个 store，只是长相不同：
+ * 标题行里单词、音标、朗读要排成一行，带字的按钮放不下。
+ * 没有文字，所以必须有 aria-label；没有英文语音时如实禁用（说明在卡片正文里另给）。
+ */
+export function SpeakIconButton({ text }: { text: string }) {
+  const voice = useSpeechStore((s) => s.voice)
+  const speaking = useSpeechStore((s) => s.speaking)
+  const speak = useSpeechStore((s) => s.speak)
+
+  return (
+    <button
+      type="button"
+      className="ep-icon-btn bordered"
+      data-testid="speak"
+      data-speaking={speaking}
+      aria-label={`朗读 ${text.length > 24 ? '这一句' : text}`}
+      disabled={voice !== 'ready'}
+      onClick={() => speak(text)}
+    >
+      <Icon name="volume-2" />
     </button>
   )
 }
@@ -86,7 +115,8 @@ function PronLine({
 }) {
   return (
     <p className="pron" data-testid="lookup-pron" data-source={source ?? ''}>
-      <SpeakButton text={toSpeak} />
+      {/* 和查词卡片标题行里的是同一个图标按钮：全应用的"读这个词"长一个样 */}
+      <SpeakIconButton text={toSpeak} />
       {ipa ? (
         <span className="ipa" data-testid="lookup-ipa">
           {wrapIpa(ipa)}
@@ -275,43 +305,8 @@ export function dictIpa(dict?: DictLookupResult | null): { ipa: string | null; s
  * 原样 / 大小写命中时照常显示：那时候没有音标是真的没有
  * （60,916 个词条里 13,466 个本来就没音标）。
  */
-function showsPron(dict: DictLookupResult): boolean {
+export function showsPron(dict: DictLookupResult): boolean {
   return dict.step === 'exact' || dict.step === 'case'
-}
-
-export function DictOnlyBody({
-  dict,
-  context,
-  renderContext,
-}: {
-  dict: DictLookupResult
-  context: string | null
-  renderContext?: (text: string) => ReactNode
-}) {
-  const { ipa, source } = dictIpa(dict)
-  return (
-    <div className="lookup-body">
-      {/*
-        ⚠️ **读的是你选中的那个词**，不是词典命中的那个（Xixi 2026-11-05 定）：
-        `stories` 读 stories 不读 story、`gonna` 读 gonna 不读 going to。
-        读成命中的词等于把"我查的是什么"也改了。
-      */}
-      {showsPron(dict) && <PronLine ipa={ipa} source={source} speakText={dict.term} />}
-
-      {/* 还原 / 展开命中时音标那行不显示，但朗读要有 —— 它不依赖音标 */}
-      {!showsPron(dict) && (
-        <p className="pron">
-          <SpeakButton text={dict.term} />
-        </p>
-      )}
-      <DictBlock dict={dict} />
-      {context && (
-        <p className="muted context" data-testid="lookup-context">
-          原句：{renderContext ? renderContext(context) : context}
-        </p>
-      )}
-    </div>
-  )
 }
 
 export function CardBody({
@@ -354,7 +349,7 @@ export function CardBody({
       */}
       {/*
         ⚠️ `dict` 在手且这次是词形还原 / 缩写展开命中时，整行不显示——
-        和 DictOnlyBody 同一条规矩，理由见 showsPron。
+        和查词卡片标题行同一条规矩，理由见 showsPron。
       */}
       {card.kind !== 'sentence' && (!dict || showsPron(dict)) && (
         <>

@@ -6,6 +6,7 @@ import {
   aboutMeLength,
 } from '@shared/about-me'
 import { useEffect, useState } from 'react'
+import { SettingRow } from './SettingRow'
 
 /**
  * 「关于我」（v2.1-M4-4，TDD §7.2 / PRD §9.2）。
@@ -15,11 +16,16 @@ import { useEffect, useState } from 'react'
  * 隐私说明（②）要和 `buildExplainUser` 实际发出去的字段对得上，那条对照用例读的是
  * 同一个常量——在组件里另写一份的话，用例绿着、屏幕上说的却是另一套。
  *
- * ## 为什么用本组自己的「保存」，不跟页脚那颗、也不失焦自动存（Xixi 2026-11-13 定）
+ * ## 为什么用自己的「保存」，不跟 AI 服务那颗、也不失焦自动存（Xixi 2026-11-13 定）
  *
- * 页脚的「保存」只管 LLM 供应商那一组；混用的话"点了保存到底存了什么"说不清。
+ * AI 服务的「保存」只管服务商那一组；混用的话"点了保存到底存了什么"说不清。
  * 不失焦自动存，是因为这段文字**会发出去**：发什么应该是用户按下按钮决定的，
- * 而不是光标离开文本框的副作用。
+ * 而不是光标离开文本框的副作用。它是**次要按钮**——这一页的主要按钮只有 AI 服务那一颗。
+ *
+ * ## 平时收着，点「编辑」才原地展开（v2.2）
+ *
+ * 这是"写一次就不碰"的东西，常驻一个四行的输入框会把这一组撑得比 AI 服务还高。
+ * 那一行的说明里已经写了"不想发给 AI 就留空"；完整的出境清单（②）在展开后一直显示。
  *
  * ## 超过 500 字：不让保存，也不偷偷截断（Xixi 2026-11-13 定）
  *
@@ -32,6 +38,7 @@ export function AboutMeSettings() {
   const [saved, setSaved] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [editing, setEditing] = useState(false)
 
   useEffect(() => {
     void window.api.getAboutMe().then((v) => {
@@ -65,72 +72,86 @@ export function AboutMeSettings() {
   }
 
   return (
-    <section
-      className="settings-group about-me"
-      data-testid="about-me-settings"
-      data-loaded={saved !== null}
+    <SettingRow
+      testId="about-me-settings"
+      title="关于我"
+      desc="写几句你的职业和兴趣，AI 举例时会贴近你的生活。不想发给 AI 就留空。"
+      attrs={{ 'data-loaded': saved !== null, 'data-filled': Boolean(saved) }}
     >
-      <h3>关于我</h3>
+      <button
+        type="button"
+        className="badge"
+        data-testid="about-me-edit"
+        aria-expanded={editing}
+        onClick={() => setEditing((v) => !v)}
+      >
+        {editing ? '收起' : '编辑'}
+      </button>
 
-      <textarea
-        data-testid="about-me-input"
-        rows={4}
-        placeholder={ABOUT_ME_PLACEHOLDER}
-        value={text}
-        disabled={saved === null}
-        aria-describedby="about-me-privacy"
-        onChange={(e) => {
-          setText(e.target.value)
-          setResult(null)
-        }}
-      />
+      {editing && (
+        <div className="setting-wide about-me-editor" data-testid="about-me-editor">
+          <textarea
+            data-testid="about-me-input"
+            rows={4}
+            placeholder={ABOUT_ME_PLACEHOLDER}
+            value={text}
+            disabled={saved === null}
+            aria-label="关于我"
+            aria-describedby="about-me-privacy"
+            onChange={(e) => {
+              setText(e.target.value)
+              setResult(null)
+            }}
+          />
 
-      <div className="about-me-bar">
-        <span
-          className={over ? 'about-me-count over' : 'about-me-count'}
-          data-testid="about-me-count"
-          data-over={over}
-        >
-          {length} / {ABOUT_ME_MAX_CHARS}
-        </span>
-        <button
-          type="button"
-          className="badge"
-          data-testid="about-me-save"
-          disabled={saved === null || busy || over || !dirty}
-          onClick={() => void save()}
-        >
-          保存
-        </button>
-      </div>
+          <div className="about-me-bar">
+            <span
+              className={over ? 'about-me-count over' : 'about-me-count'}
+              data-testid="about-me-count"
+              data-over={over}
+            >
+              {length} / {ABOUT_ME_MAX_CHARS}
+            </span>
+            <button
+              type="button"
+              className="badge"
+              data-testid="about-me-save"
+              disabled={saved === null || busy || over || !dirty}
+              onClick={() => void save()}
+            >
+              保存
+            </button>
+          </div>
 
-      {over && (
-        <p className="about-me-over" data-testid="about-me-over" role="status">
-          超过 {ABOUT_ME_MAX_CHARS} 字，删掉一些再保存。
-        </p>
+          {over && (
+            <p className="about-me-over" data-testid="about-me-over" role="status">
+              超过 {ABOUT_ME_MAX_CHARS} 字，删掉一些再保存。
+            </p>
+          )}
+
+          {/*
+            ② 展开期间一直显示（占位提示一打字就消失，不能指望它说出境这件事）。
+            ⚠️ 文案在 @shared/about-me，别在这里改字——对照用例读的是那个常量。
+          */}
+          <p className="setting-note" id="about-me-privacy" data-testid="about-me-privacy">
+            {ABOUT_ME_PRIVACY}
+          </p>
+          <p className="setting-note" data-testid="about-me-cache-note">
+            {ABOUT_ME_CACHE_NOTE}
+          </p>
+
+          {result && (
+            <p
+              className={result.ok ? 'ok-line' : 'alert'}
+              data-testid="about-me-result"
+              data-ok={result.ok}
+              role={result.ok ? 'status' : 'alert'}
+            >
+              {result.text}
+            </p>
+          )}
+        </div>
       )}
-
-      {/*
-        ② 一直显示（占位提示一打字就消失，不能指望它说出境这件事）。
-        ⚠️ 文案在 @shared/about-me，别在这里改字——对照用例读的是那个常量。
-      */}
-      <p className="muted hint" id="about-me-privacy" data-testid="about-me-privacy">
-        {ABOUT_ME_PRIVACY}
-      </p>
-      <p className="muted hint" data-testid="about-me-cache-note">
-        {ABOUT_ME_CACHE_NOTE}
-      </p>
-
-      {result && (
-        <p
-          className={result.ok ? 'ok-line' : 'alert'}
-          data-testid="about-me-result"
-          data-ok={result.ok}
-          role={result.ok ? 'status' : 'alert'}
-        >
-          {result.text}
-        </p>
-      )}
-    </section>
+    </SettingRow>
   )
 }

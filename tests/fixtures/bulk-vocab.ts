@@ -5,9 +5,7 @@ import type Database from 'better-sqlite3'
  *
  * 一个事务写完，1,100 条也是毫秒级——走界面一张张收藏要几十分钟。
  *
- * 被 tests/e2e/vocab-cleanup.spec.ts 和 scripts/shoot-cards.mts（截图 35~38）共用。
- * ⚠️ 截图脚本由 node 直接跑（类型擦除），这个文件里**只能写可擦除的 TS**：不用 enum、不用参数属性，
- * better-sqlite3 只 `import type`。
+ * 被 tests/e2e/vocab-cleanup.spec.ts 和 tests/packaged 用。
  *
  * ## ⚠️ 只往"真实启动过一次"的库里写
  *

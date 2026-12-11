@@ -19,7 +19,7 @@ import { readRecordConfig } from '../services/settings'
  * 那样它们能在 node 里直接测（这一层要 electron 才跑得起来）。
  *
  * 五条**都是新增**，`shadow:*` 一个字没动——录音的两个**配置**（开关、上限）
- * 反过来挂在已有的 `shadow:getConfig/setConfig` 上（和 vad / mask 一样），
+ * 反过来挂在已有的 `shadow:getConfig/setConfig` 上（和 mask 一样），
  * 因为设置页本来就要一次取回整份跟读配置。这里这五条管的是**数据**，
  * 和配置是两件事：数据按视频、按句子走，而且带着几十 KB 的音频。
  *

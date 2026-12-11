@@ -79,5 +79,3 @@ id_rsa*
 .idea/
 coverage/
 
-# VAD 运行时资源（wasm 14MB），用 npm run vad:assets 从 node_modules 拷
-src/public/vad/

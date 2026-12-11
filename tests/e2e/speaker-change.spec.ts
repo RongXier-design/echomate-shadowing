@@ -3,10 +3,12 @@ import {
   expect,
   openTranscriptInfo,
   readDb,
-  seekTo,
   selectFirstWord,
   shoot,
   test,
+  fillUrl,
+  replaySentence,
+  playToEndOf,
 } from './fixtures'
 
 /**
@@ -36,7 +38,7 @@ test.describe('换讲话人', () => {
     })
 
   async function open(window: import('@playwright/test').Page) {
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await window.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
   }
@@ -65,7 +67,10 @@ test.describe('换讲话人', () => {
    */
   const beforeContent = (window: import('@playwright/test').Page, index: number) =>
     window.evaluate((i) => {
-      const el = document.querySelector(`[data-testid="sentence"][data-index="${i}"]`)
+      // 记号画在句子**文字**那一段的前面（v2.2：句子那一行还装着句尾的重播按钮）
+      const el = document.querySelector(
+        `[data-testid="sentence"][data-index="${i}"] [data-testid="sentence-text"]`,
+      )
       return el ? getComputedStyle(el, '::before').content : null
     }, index)
 
@@ -141,7 +146,6 @@ test.describe('换讲话人', () => {
 
     const term = await selectFirstWord(window, index)
     expect(term.length, '没选到词的话这条用例后面全是空的').toBeGreaterThan(0)
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toBeVisible()
     await window.getByTestId('lookup-save').click()
     await expect(window.getByTestId('lookup-save')).toHaveAttribute('data-saved', 'true')
@@ -158,11 +162,9 @@ test.describe('换讲话人', () => {
 
   /**
    * 换人开头的 ≤2 词附和**不停**，而同一说话人的短句照常停。
-   * 这条验的是**手动跟读**那条路（没开自动跟读）。
    */
-  test('手动跟读：换人附和不停，同一人的短句照常停', async ({ window }) => {
+  test('跟读：同一人的短句照常停', async ({ window }) => {
     await open(window)
-    await window.getByTestId('shadow-toggle').click()
 
     const indexOf = async (text: string) =>
       Number(
@@ -171,12 +173,11 @@ test.describe('换讲话人', () => {
 
     // ① 同一说话人的 "Wow." —— 照常停
     const wow = await indexOf('Wow.')
-    await window.getByTestId('sentence').nth(wow).click()
-    const wowEnd = Number(
-      await window.getByTestId('sentence').nth(wow).getAttribute('data-end-ms'),
-    )
-    await seekTo(window, Math.max(0, wowEnd - 1000))
-    await expect(window.locator('[data-testid="shadow-bar"][data-paused="true"]')).toBeVisible()
+    // 这种短句只有几百毫秒，直接从句首播到句末
+    await replaySentence(window, wow)
+    await expect(
+      window.locator(`[data-testid="shadow-bar"][data-paused="true"][data-index="${wow}"]`),
+    ).toBeVisible()
 
     await shoot(window, 'speaker-change-paused')
   })
@@ -184,23 +185,20 @@ test.describe('换讲话人', () => {
   /**
    * ② 换人开头的 ≤2 词附和 —— **不停**。
    *
-   * 必须**自动推进**到它（点「继续」），不能直接点它：直接点等于"用户主动选中"，
+   * 必须**自动推进**到它（点「继续」），不能直接重播它：那等于"用户主动选中"，
    * 那一句就该照常停（见下一条）。
    *
-   * ⚠️ 这里**不 seek**。这些附和单元只有几百毫秒（`"Yeah."` 480ms），
-   * 而进度条的 step 是 1000ms——seek 会落到单元外面，
-   * 断言就变成在验别的东西了（第一版就是这么写的，sticky 关掉也照样绿）。
+   * ⚠️ 这里**不挪播放位置**。这些附和单元只有几百毫秒（`"Yeah."` 480ms），
    * 直接让假播放器播过去，几百毫秒就到边界。
    */
-  test('手动跟读：自动推进到换人附和时不停，直接播过去', async ({ window }) => {
+  test('跟读：自动推进到换人附和时不停，直接播过去', async ({ window }) => {
     await open(window)
-    await window.getByTestId('shadow-toggle').click()
 
     const idx = await backchannelIndex(window)
     expect(idx, '替身里应该有换人开头的 ≤2 词附和').toBeGreaterThan(0)
 
     // 从它的**前一句**开始，让跟读自动推进过来
-    await window.getByTestId('sentence').nth(idx - 1).click()
+    await playToEndOf(window, idx - 1)
     await window.getByTestId('shadow-continue').click()
     await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute(
       'data-index',
@@ -222,15 +220,14 @@ test.describe('换讲话人', () => {
   })
 
   /**
-   * ③ 用户**主动点**那句附和 → 照常停。
+   * ③ 用户**主动重播**那句附和 → 照常停。
    * 他点了这句话就是想练它，自动推进和主动选择是两回事。
    */
-  test('手动跟读：主动点击换人附和时，照常停', async ({ window }) => {
+  test('跟读：主动重播换人附和时，照常停', async ({ window }) => {
     await open(window)
-    await window.getByTestId('shadow-toggle').click()
 
     const idx = await backchannelIndex(window)
-    await window.getByTestId('sentence').nth(idx).click()
+    await replaySentence(window, idx)
 
     // 主动点的那一句被记下来了
     await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute(
@@ -249,9 +246,8 @@ test.describe('换讲话人', () => {
   /** 「继续」是自动推进，不该把下一句也变成"用户选的" */
   test('点「继续」之后 sticky 被清掉', async ({ window }) => {
     await open(window)
-    await window.getByTestId('shadow-toggle').click()
 
-    await window.getByTestId('sentence').nth(2).click()
+    await replaySentence(window, 2)
     await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute('data-sticky', '2')
 
     await window.getByTestId('shadow-continue').click()

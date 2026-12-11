@@ -87,7 +87,6 @@ async function openFirstWord(page: Page): Promise<void> {
   const term = await selectFirstWord(page, 0)
   // 替身补标点把句首字母大写（fake.ts 的 fakePunctuate），同 features.spec.ts:95
   expect(term).toBe('This')
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 }
 
@@ -104,18 +103,17 @@ test.describe('打包后的应用 · 搜索框 / AI 解词 / 关于我', () => {
     await loadVideo(window, URL)
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
-    // 空输入时按钮是禁用的
-    await expect(window.getByTestId('dict-search-go')).toBeDisabled()
+    // v2.2：搜索框在字幕栏最底下，只有一条输入框，回车就查。空着回车什么都不发生
+    await window.getByTestId('dict-search-input').press('Enter')
+    await expect(window.getByTestId('lookup-card')).toHaveCount(0)
     await window.getByTestId('dict-search-input').fill('serendipity')
-    await expect(window.getByTestId('dict-search-go')).toBeEnabled()
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
 
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await expect(window.getByTestId('lookup-term')).toHaveText('serendipity')
     await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'exact')
     // dict.db 里那一行：「n. 偶然发现珍宝的运气/才能, …」
     await expect(window.getByTestId('dict-translation').first()).toContainText('偶然')
-    await expect(window.getByTestId('lookup-pron')).toHaveAttribute('data-source', 'ECDICT')
     // 搜索框里的词不来自任何一句字幕，所以不该显示「原句」
     await expect(window.getByTestId('lookup-context')).toHaveCount(0)
     // AI 入口在、还没点所以没有 AI 内容

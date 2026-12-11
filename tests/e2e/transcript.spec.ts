@@ -3,14 +3,17 @@ import {
   expect,
   LONG_CAPTIONS_FIXTURE,
   loadVideo,
+  closeTranscriptInfo,
+  openTranscriptInfo,
+  playToEndOf,
   positionMs,
-  seekTo,
+  replaySentence,
   shoot,
   test,
 } from './fixtures'
 
 /**
- * M4 全文视图：按句排版、当前句高亮、点句回切、自动滚动。
+ * 全文视图：按句排版、当前句的标记、句尾重播回切、自动滚动。
  * 跑在假播放器 + 本地字幕替身上：离线、确定性。
  */
 
@@ -20,6 +23,20 @@ const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 async function open(window: Parameters<typeof loadVideo>[0]) {
   await loadVideo(window, URL)
   await window.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
+}
+
+/**
+ * **不滚动字幕栏**，把当前句换到最后一句：直接对最后一句的重播按钮发一次 click。
+ * （用鼠标去点的话 Playwright 会先把那一句滚进视野，那就验不到"自动滚"了。）
+ */
+async function jumpToLast(window: Parameters<typeof loadVideo>[0]) {
+  const count = await window.getByTestId('sentence').count()
+  await window
+    .getByTestId('sentence')
+    .last()
+    .getByTestId('sentence-replay')
+    .evaluate((el) => (el as HTMLButtonElement).click())
+  await window.locator(`[data-testid="shadow-bar"][data-index="${count - 1}"]`).waitFor()
 }
 
 /** 当前高亮句是否完整落在滚动容器的可见区域内 */
@@ -54,62 +71,66 @@ test('全文按句排版，而不是原样列出字幕条', async ({ window }) =
   expect(existsSync(shot)).toBe(true)
 })
 
-test('点任意一句，跳到那句的起始时间并从那里重播', async ({ window }) => {
+test('点某一句句尾的重播，跳到那句的起始时间并从那里播', async ({ window }) => {
   await open(window)
 
   const target = window.getByTestId('sentence').nth(4)
   const startMs = Number(await target.getAttribute('data-start-ms'))
   expect(startMs).toBeGreaterThan(0)
 
-  await target.click()
+  await replaySentence(window, 4)
 
   // 跳过去了
   await expect.poll(() => positionMs(window)).toBeGreaterThanOrEqual(startMs)
   expect(await positionMs(window)).toBeLessThan(startMs + 3000)
-  // 并且真的开始播了（"回切重播"，不是只把进度条挪过去）
-  await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'true')
+  // 并且真的开始播了（"回切重播"，不是只把位置挪过去）
+  await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'playing')
   // 被点的那句成为当前句
   await expect(target).toHaveAttribute('data-active', 'true')
 })
 
-test('点靠后的句子再点靠前的句子，能真的回切', async ({ window }) => {
+test('重播靠后的句子再重播靠前的句子，能真的回切', async ({ window }) => {
   await open(window)
 
-  const later = window.getByTestId('sentence').nth(8)
-  await later.click()
-  const afterLater = await positionMs(window)
+  await replaySentence(window, 8)
+  const laterStart = Number(
+    await window.getByTestId('sentence').nth(8).getAttribute('data-start-ms'),
+  )
+  await expect.poll(() => positionMs(window)).toBeGreaterThanOrEqual(laterStart)
 
   const earlier = window.getByTestId('sentence').nth(1)
   const earlierStart = Number(await earlier.getAttribute('data-start-ms'))
-  await earlier.click()
+  await replaySentence(window, 1)
 
-  await expect.poll(() => positionMs(window)).toBeLessThan(afterLater)
+  await expect.poll(() => positionMs(window)).toBeLessThan(laterStart)
   expect(await positionMs(window)).toBeGreaterThanOrEqual(earlierStart)
   await expect(earlier).toHaveAttribute('data-active', 'true')
 })
 
-test('播放推进时高亮自动切到下一句', async ({ window }) => {
+test('「继续」往下走时，当前句的标记跟着换到下一句', async ({ window }) => {
   await open(window)
-
-  // 停在下一句开始前 1 秒左右，不用等十几秒
-  const next = window.getByTestId('sentence').nth(3)
-  const nextStart = Number(await next.getAttribute('data-start-ms'))
-  await seekTo(window, nextStart - 1000)
-
   const panel = window.locator('[data-testid="transcript"]')
+
+  await playToEndOf(window, 2)
   await expect(panel).toHaveAttribute('data-active-index', '2')
 
-  await window.getByTestId('play-toggle').click()
-  await expect(panel).toHaveAttribute('data-active-index', '3', { timeout: 10_000 })
-  await expect(next).toHaveAttribute('data-active', 'true')
+  await window.getByTestId('shadow-continue').click()
+  await expect(panel).toHaveAttribute('data-active-index', '3')
+  await expect(window.getByTestId('sentence').nth(3)).toHaveAttribute('data-active', 'true')
+  await expect(window.locator('[data-testid="sentence"][data-active="true"]')).toHaveCount(1)
 })
 
-test('第一句开始之前不高亮任何句子', async ({ window }) => {
+/**
+ * 字幕一就绪，当前句就是播放位置所在的那一句——刚加载完是第 1 句
+ * （v2.1 之前第一句开始前不标任何句子；现在字幕就绪即进入逐句跟读，总有一句是"当前"）。
+ */
+test('刚加载完，当前句就是第 1 句', async ({ window }) => {
   await open(window)
 
   const panel = window.locator('[data-testid="transcript"]')
-  await expect(panel).toHaveAttribute('data-active-index', '-1')
-  await expect(window.locator('[data-testid="sentence"][data-active="true"]')).toHaveCount(0)
+  await expect(panel).toHaveAttribute('data-active-index', '0')
+  await expect(window.locator('[data-testid="sentence"][data-active="true"]')).toHaveCount(1)
+  await expect(window.getByTestId('sentence').first()).toHaveAttribute('data-active', 'true')
 })
 
 /**
@@ -133,12 +154,13 @@ test.describe('长文本的滚动', () => {
   test('开着跟随时，当前句会自动滚进可见区', async ({ window }) => {
     await open(window)
     const box = window.getByTestId('transcript-body')
-    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-follow', 'true')
+    await openTranscriptInfo(window)
+    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-on', 'true')
+    await closeTranscriptInfo(window)
 
     // 先滚回顶部，再跳到最后一句——不自动滚的话它会留在视野之外
     await box.evaluate((el) => el.scrollTo({ top: 0, behavior: 'auto' }))
-    const last = window.getByTestId('sentence').last()
-    await seekTo(window, Number(await last.getAttribute('data-start-ms')))
+    await jumpToLast(window)
 
     await expect.poll(() => activeVisible(window), { timeout: 5000 }).toBe(true)
     expect(await box.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
@@ -148,26 +170,17 @@ test.describe('长文本的滚动', () => {
     await open(window)
     const box = window.getByTestId('transcript-body')
 
+    await openTranscriptInfo(window)
     await window.getByTestId('follow-toggle').click()
-    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-follow', 'false')
+    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-on', 'false')
+    await closeTranscriptInfo(window)
 
     await box.evaluate((el) => el.scrollTo({ top: 0, behavior: 'auto' }))
-    const last = window.getByTestId('sentence').last()
-    await seekTo(window, Number(await last.getAttribute('data-start-ms')))
+    await jumpToLast(window)
 
     // 高亮照样跟着走，只是不再动滚动条
     await expect(window.locator('[data-testid="sentence"][data-active="true"]')).toHaveCount(1)
     await window.waitForTimeout(800)
     expect(await box.evaluate((el) => el.scrollTop)).toBe(0)
   })
-})
-
-test('没加载视频时点句子不会崩', async ({ window }) => {
-  // 只抓字幕、不进播放器：直接调 IPC 填充全文视图
-  await window.getByTestId('url-input').fill(URL)
-  await window.getByTestId('load-button').click()
-  await window.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
-
-  await window.getByTestId('sentence').first().click()
-  await expect(window.getByTestId('transcript')).toBeVisible()
 })

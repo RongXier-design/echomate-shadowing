@@ -6,26 +6,26 @@ import { openDb, type Db } from '../../electron/main/services/db'
 import { resolveLlmSettings } from '../../electron/main/services/llm/config'
 import {
   readLlmSettings,
+  readPlayOptions,
   readRecordConfig,
   readShadowConfig,
   readShadowSettings,
+  readStudyBeep,
   readStudyGoalMs,
-  readUiConfig,
-  readVadConfig,
+  readTipsSeen,
   writeLlmSettings,
   writeRecordConfig,
   writeShadowConfig,
   writeShadowSettings,
+  writeStudyBeep,
   writeStudyGoalMs,
-  writeUiConfig,
-  writeVadConfig,
+  writeTipSeen,
 } from '../../electron/main/services/settings'
 import { DEFAULT_MASK_CONFIG } from '@shared/mask-config'
+import { DEFAULT_PLAY_OPTIONS } from '@shared/play-options'
 import { DEFAULT_RECORD_CONFIG, RECORD_MAX_BYTES_OPTIONS } from '@shared/record-config'
 import { DEFAULT_SHADOW_CONFIG, SHADOW_LIMITS } from '@shared/shadow-config'
-import { DEFAULT_UI_CONFIG } from '@shared/ui-config'
 import { STUDY_GOAL_MAX_MS } from '@shared/study-config'
-import { DEFAULT_VAD_CONFIG, VAD_LIMITS } from '@shared/vad-config'
 
 let dir: string
 let db: Db
@@ -161,134 +161,16 @@ describe('跟读断句参数（M8）', () => {
   })
 })
 
-describe('自动跟读参数（v1-M5）', () => {
-  it('没存过时是默认值，而且总开关是关的', () => {
-    expect(readVadConfig(db)).toEqual(DEFAULT_VAD_CONFIG)
-    expect(readVadConfig(db).enabled).toBe(false)
-  })
-
-  it('存了再读是同一份', () => {
-    writeVadConfig(db, { enabled: true, silenceMs: 1500 })
-    expect(readVadConfig(db)).toMatchObject({ enabled: true, silenceMs: 1500 })
-  })
-
-  /**
-   * 传进来的是**补丁**：跟读栏那个开关只送 `{enabled}`，
-   * 不该把用户调过的灵敏度顺手刷回默认。
-   */
-  it('只写补丁里提到的字段，其余保持库里原值', () => {
-    writeVadConfig(db, { sensitivity: 80, speechTimeoutMs: 15_000 })
-    writeVadConfig(db, { enabled: true })
-
-    expect(readVadConfig(db)).toEqual({
-      enabled: true,
-      silenceMs: DEFAULT_VAD_CONFIG.silenceMs,
-      speechTimeoutMs: 15_000,
-      sensitivity: 80,
-    })
-  })
-
-  it('写入返回的是清洗后的值，设置页直接拿去回显', () => {
-    expect(writeVadConfig(db, { speechTimeoutMs: 10 ** 9 }).speechTimeoutMs).toBe(
-      VAD_LIMITS.speechTimeoutMs.max,
-    )
-  })
-
-  /**
-   * 对着**库里已经存在的旧数据**：用户的 shadow.db 是 M1 那会儿建的，
-   * 升级到 v1-M5 时里面一个 shadow.vad.* 都没有。
-   */
-  it('v0 老库（没有任何 shadow.vad.* 键）读出来是默认值，自动跟读默认不开', () => {
-    db.prepare("INSERT INTO settings (key, value) VALUES ('shadow.pauseMs', '800')").run()
-    db.prepare("INSERT INTO settings (key, value) VALUES ('review.pace', 'relaxed')").run()
-
-    expect(readVadConfig(db)).toEqual(DEFAULT_VAD_CONFIG)
-    // 老库升级不该莫名其妙开始要麦克风权限
-    expect(readVadConfig(db).enabled).toBe(false)
-  })
-
-  it('库里是手改过的脏值时各自回落到默认', () => {
-    for (const [k, v] of [
-      ['shadow.vad.enabled', 'yes please'],
-      ['shadow.vad.silenceMs', ''],
-      ['shadow.vad.speechTimeoutMs', 'abc'],
-      ['shadow.vad.sensitivity', 'NaN'],
-    ]) {
-      db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(k, v)
-    }
-    expect(readVadConfig(db)).toEqual(DEFAULT_VAD_CONFIG)
-  })
-})
-
-describe('v2-M5 界面状态（视频库收起）', () => {
-  it('没存过时是展开的', () => {
-    expect(readUiConfig(db)).toEqual(DEFAULT_UI_CONFIG)
-    expect(readUiConfig(db).libraryCollapsed).toBe(false)
-  })
-
-  it('收起 / 展开都存得住，布尔落成 1 / 0', () => {
-    expect(writeUiConfig(db, { libraryCollapsed: true }).libraryCollapsed).toBe(true)
-    expect(readUiConfig(db).libraryCollapsed).toBe(true)
-    expect(
-      (db.prepare("SELECT value FROM settings WHERE key = 'ui.library.collapsed'").get() as {
-        value: string
-      }).value,
-    ).toBe('1')
-
-    expect(writeUiConfig(db, { libraryCollapsed: false }).libraryCollapsed).toBe(false)
-    expect(readUiConfig(db).libraryCollapsed).toBe(false)
-  })
-
-  /**
-   * 老库升级：这个键从来没存过，读出来必须是"展开"，
-   * 而不是把 null 当成某种 truthy 值。
-   */
-  it('老库里没有这个键时不会读成收起', () => {
-    db.prepare("INSERT INTO settings (key, value) VALUES ('review.pace', 'relaxed')").run()
-    expect(readUiConfig(db).libraryCollapsed).toBe(false)
-  })
-
-  it('库里是脏值时回落到默认', () => {
-    for (const v of ['maybe', '', 'NaN']) {
-      db.prepare(
-        "INSERT INTO settings (key, value) VALUES ('ui.library.collapsed', ?) " +
-          'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-      ).run(v)
-      expect(readUiConfig(db).libraryCollapsed).toBe(false)
-    }
-    // 'false' 这种字符串也必须当成关——Boolean('false') 是 true
-    db.prepare(
-      "INSERT INTO settings (key, value) VALUES ('ui.library.collapsed', 'false') " +
-        'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    ).run()
-    expect(readUiConfig(db).libraryCollapsed).toBe(false)
-  })
-
-  /**
-   * 和 vad / mask / record 同一条约束：收一下视频库不该顺手把别的组
-   * 也写进库里（设置页"一打开不往库里写东西"靠的就是这个）。
-   */
-  it('收视频库不会顺手落断句 / VAD / 遮盖 / 录音的键', () => {
-    writeShadowSettings(db, { ui: { libraryCollapsed: true } })
-
-    const keys = (
-      db.prepare('SELECT key FROM settings').all() as Array<{ key: string }>
-    ).map((r) => r.key)
-    expect(keys).toEqual(['ui.library.collapsed'])
-  })
-})
-
 describe('shadow:getConfig / setConfig 的完整载荷', () => {
-  it('读出来是断句 + VAD + 遮盖 + 录音 + 界面一份对象', () => {
+  it('读出来是断句 + 遮盖 + 录音一份对象', () => {
     expect(readShadowSettings(db)).toEqual({
       ...DEFAULT_SHADOW_CONFIG,
-      vad: DEFAULT_VAD_CONFIG,
       // v2-M2：同一条通道上多带一个字段，老形状 { pauseMs } / vad 原样还在（TDD §10）
       mask: DEFAULT_MASK_CONFIG,
       // v2-M4 录音按同一条路再加一个字段（§6.1），前面三段一个字没动
       record: DEFAULT_RECORD_CONFIG,
-      // v2-M5 界面状态同样走这条路（§7.3），前面四段一个字没动
-      ui: DEFAULT_UI_CONFIG,
+      // 播放选项（单句循环 / 每句播完停下 / 速度）也挂在这条通道上
+      play: DEFAULT_PLAY_OPTIONS,
     })
   })
 
@@ -305,29 +187,6 @@ describe('shadow:getConfig / setConfig 的完整载荷', () => {
       }>
     ).map((r) => r.key)
     expect(keys).toEqual(['shadow.pauseMs'])
-  })
-
-  it('只开自动跟读时，不会顺手把断句参数也落一行', () => {
-    writeShadowSettings(db, { vad: { enabled: true } })
-
-    const keys = (
-      db.prepare("SELECT key FROM settings WHERE key LIKE 'shadow.%'").all() as Array<{
-        key: string
-      }>
-    ).map((r) => r.key)
-    expect(keys).not.toContain('shadow.pauseMs')
-    expect(keys.sort()).toEqual([
-      'shadow.vad.enabled',
-      'shadow.vad.sensitivity',
-      'shadow.vad.silenceMs',
-      'shadow.vad.speechTimeoutMs',
-    ])
-  })
-
-  it('两段一起写也行，返回的是清洗后的完整视图', () => {
-    const got = writeShadowSettings(db, { pauseMs: 700, vad: { sensitivity: 999 } })
-    expect(got.pauseMs).toBe(700)
-    expect(got.vad.sensitivity).toBe(VAD_LIMITS.sensitivity.max)
   })
 
   /**
@@ -366,25 +225,51 @@ describe('shadow:getConfig / setConfig 的完整载荷', () => {
     })
   })
 
-  /**
-   * v2-M4 录音也走这同一条通道，所以同一条约束对它也必须成立。
-   */
-  it('只开录音时，不会顺手落断句 / VAD / 遮盖的键', () => {
-    writeShadowSettings(db, { record: { enabled: true } })
+})
 
+// ---------------------------------------------------------------------------
+// 播放选项（单句循环 / 每句播完停下 / 速度）
+// ---------------------------------------------------------------------------
+
+describe('播放选项', () => {
+  it('老库里没有这三个键：不循环、每句停下、1×', () => {
+    expect(readPlayOptions(db)).toEqual(DEFAULT_PLAY_OPTIONS)
+    expect(readPlayOptions(db)).toEqual({ loop: false, pauseAtEnd: true, rate: 1 })
+  })
+
+  it('三项都记得住，读回来和写进去的一样', () => {
+    const got = writeShadowSettings(db, { play: { loop: true, pauseAtEnd: false, rate: 1.25 } })
+    expect(got.play).toEqual({ loop: true, pauseAtEnd: false, rate: 1.25 })
+    expect(readPlayOptions(db)).toEqual({ loop: true, pauseAtEnd: false, rate: 1.25 })
+  })
+
+  it('是补丁式写入：只关「每句播完停下」不会把循环和速度刷回默认', () => {
+    writeShadowSettings(db, { play: { loop: true, rate: 0.75 } })
+    const got = writeShadowSettings(db, { play: { pauseAtEnd: false } })
+    expect(got.play).toEqual({ loop: true, pauseAtEnd: false, rate: 0.75 })
+  })
+
+  it('只落 shadow.play.* 三个键，不顺手写断句、遮盖、录音', () => {
+    writeShadowSettings(db, { play: { loop: true } })
     const keys = (
       db.prepare("SELECT key FROM settings WHERE key LIKE 'shadow.%'").all() as Array<{
         key: string
       }>
     ).map((r) => r.key)
-    expect(keys.sort()).toEqual(['shadow.record.enabled', 'shadow.record.maxBytes'])
+    expect(keys.sort()).toEqual(['shadow.play.loop', 'shadow.play.pauseAtEnd', 'shadow.play.rate'])
   })
 
-  it('改别的不会动已经存好的录音设置', () => {
-    writeShadowSettings(db, { record: { enabled: true, maxBytes: 0 } })
-    const got = writeShadowSettings(db, { vad: { enabled: true }, mask: { mode: 'all' } })
+  it('库里的脏值读回来是默认值；三档之外的速度不落库', () => {
+    for (const [k, v] of [
+      ['shadow.play.loop', 'yes'],
+      ['shadow.play.pauseAtEnd', ''],
+      ['shadow.play.rate', '3'],
+    ]) {
+      db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(k, v)
+    }
+    expect(readPlayOptions(db)).toEqual(DEFAULT_PLAY_OPTIONS)
 
-    expect(got.record).toEqual({ enabled: true, maxBytes: 0 })
+    expect(writeShadowSettings(db, { play: { rate: 1.5 } }).play.rate).toBe(1)
   })
 })
 
@@ -393,43 +278,45 @@ describe('shadow:getConfig / setConfig 的完整载荷', () => {
 // ---------------------------------------------------------------------------
 
 describe('录音设置（v2-M4）', () => {
-  it('没存过 = 关着、上限 500MB', () => {
+  it('没存过 = 上限 500MB', () => {
     expect(readRecordConfig(db)).toEqual(DEFAULT_RECORD_CONFIG)
-    expect(readRecordConfig(db).enabled).toBe(false)
+    expect(readRecordConfig(db)).toEqual({ maxBytes: 500 * 1024 * 1024 })
   })
 
   /**
-   * 对着**库里已经存在的旧数据**（和 VAD 那一组同一个套路）：
-   * 用户的 shadow.db 是 M3 那会儿的，里面一个 shadow.record.* 都没有。
-   * 升级之后**不许**莫名其妙开始往磁盘上存录音。
+   * v2.2 去掉了「跟读录音」开关（录音改成按回车手动开始）和整组自动跟读设置。
+   * 老库里那几个键还躺在 settings 表里——读的时候不认它们，也不因为它们出错；
+   * 写的时候不再往里落。
    */
-  it('v2-M3 的老库（带着历史数据、没有任何 shadow.record.* 键）升级后录音是关的', () => {
-    db.prepare("INSERT INTO settings (key, value) VALUES ('shadow.pauseMs', '800')").run()
-    db.prepare("INSERT INTO settings (key, value) VALUES ('shadow.vad.enabled', '1')").run()
-    db.prepare("INSERT INTO settings (key, value) VALUES ('study.timer.goalMs', '1800000')").run()
-
-    expect(readRecordConfig(db)).toEqual(DEFAULT_RECORD_CONFIG)
-    // 老库里存着的别的键一个都没被动过
-    expect(readShadowConfig(db).pauseMs).toBe(800)
-    expect(readVadConfig(db).enabled).toBe(true)
-    expect(readStudyGoalMs(db)).toBe(1_800_000)
-  })
-
-  it("存了再读是同一个值；布尔 '0' / 'false' 都当关", () => {
-    expect(writeRecordConfig(db, { enabled: true }).enabled).toBe(true)
-    expect(readRecordConfig(db).enabled).toBe(true)
-
-    for (const raw of ['0', 'false']) {
-      db.prepare("UPDATE settings SET value = ? WHERE key = 'shadow.record.enabled'").run(raw)
-      expect(readRecordConfig(db).enabled, `${raw} 该当成关`).toBe(false)
+  it('老库里残留的 shadow.record.enabled / shadow.vad.* 不影响读写，也不再被写回', () => {
+    for (const [k, v] of [
+      ['shadow.record.enabled', '1'],
+      ['shadow.record.maxBytes', '0'],
+      ['shadow.vad.enabled', '1'],
+      ['shadow.vad.silenceMs', '900'],
+    ]) {
+      db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(k, v)
     }
+
+    expect(readRecordConfig(db)).toEqual({ maxBytes: 0 })
+    expect(Object.keys(readShadowSettings(db)).sort()).toEqual(['mask', 'pauseMs', 'play', 'record'])
+
+    writeShadowSettings(db, { record: { maxBytes: RECORD_MAX_BYTES_OPTIONS[0] } })
+    const row = (k: string) =>
+      (db.prepare('SELECT value FROM settings WHERE key = ?').get(k) as { value: string }).value
+    // 残留的键原样留着，没人去改它
+    expect(row('shadow.record.enabled')).toBe('1')
+    expect(row('shadow.vad.silenceMs')).toBe('900')
   })
 
-  it('补丁式写入：只改上限不会把开关刷回默认', () => {
-    writeRecordConfig(db, { enabled: true })
-    const got = writeRecordConfig(db, { maxBytes: RECORD_MAX_BYTES_OPTIONS[0] })
-
-    expect(got).toEqual({ enabled: true, maxBytes: RECORD_MAX_BYTES_OPTIONS[0] })
+  it('只改录音上限时，只落 shadow.record.maxBytes 这一个键', () => {
+    writeShadowSettings(db, { record: { maxBytes: 0 } })
+    const keys = (
+      db.prepare("SELECT key FROM settings WHERE key LIKE 'shadow.%'").all() as Array<{
+        key: string
+      }>
+    ).map((r) => r.key)
+    expect(keys).toEqual(['shadow.record.maxBytes'])
   })
 
   /**
@@ -465,6 +352,48 @@ describe('录音设置（v2-M4）', () => {
     expect(writeRecordConfig(db, { maxBytes: 99 * 1024 * 1024 * 1024 }).maxBytes).toBe(
       1024 * 1024 * 1024,
     )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// v2.2 达成目标时响不响一声
+// ---------------------------------------------------------------------------
+
+describe('达成目标时响一声（v2.2）', () => {
+  /** 默认关：没存过就是关，老用户升级之后也不会突然开始响 */
+  it('没存过 = 关', () => {
+    expect(readStudyBeep(db)).toBe(false)
+  })
+
+  it('开了读回来是开，关了读回来是关', () => {
+    expect(writeStudyBeep(db, true)).toBe(true)
+    expect(readStudyBeep(db)).toBe(true)
+    expect(writeStudyBeep(db, false)).toBe(false)
+    expect(readStudyBeep(db)).toBe(false)
+  })
+
+  /** 只认严格的 true：IPC 入参不可信，一个坏值不该把提示音打开 */
+  it("脏值一律当关：'true' / 1 / null / 对象", () => {
+    for (const dirty of ['true', 1, null, undefined, {}]) {
+      writeStudyBeep(db, true)
+      expect(writeStudyBeep(db, dirty)).toBe(false)
+      expect(readStudyBeep(db)).toBe(false)
+    }
+  })
+
+  it('库里的值被改坏了也当关', () => {
+    db.prepare("INSERT INTO settings (key, value) VALUES ('study.timer.beep', 'yes')").run()
+    expect(readStudyBeep(db)).toBe(false)
+  })
+
+  it('只落 study.timer.beep 这一行，不动今日目标', () => {
+    writeStudyGoalMs(db, 30 * 60_000)
+    writeStudyBeep(db, true)
+    const rows = db.prepare('SELECT key, value FROM settings ORDER BY key').all()
+    expect(rows).toEqual([
+      { key: 'study.timer.beep', value: '1' },
+      { key: 'study.timer.goalMs', value: String(30 * 60_000) },
+    ])
   })
 })
 
@@ -510,8 +439,32 @@ describe('今日目标（v2-M3）', () => {
   /** 反过来也成立：改跟读参数不会动已经设好的目标 */
   it('改跟读参数不会动已经设好的目标', () => {
     writeStudyGoalMs(db, 45 * 60_000)
-    writeShadowSettings(db, { pauseMs: 800, vad: { enabled: true }, mask: { mode: 'all' } })
+    writeShadowSettings(db, { pauseMs: 800, mask: { mode: 'all' } })
 
     expect(readStudyGoalMs(db)).toBe(45 * 60_000)
+  })
+})
+
+/**
+ * 用到时才出现的提示（设计稿 Tips）：每条只出现一次，看过了记在 settings 表里。
+ */
+describe('提示看过没有', () => {
+  it('没存过：两条都没看过', () => {
+    expect(readTipsSeen(db)).toEqual({ lookup: false, listen: false })
+  })
+
+  it('记一条只动这一条，重开库还在', () => {
+    writeTipSeen(db, 'lookup')
+    expect(readTipsSeen(db)).toEqual({ lookup: true, listen: false })
+
+    db.close()
+    db = openDb(join(dir, 'test.db'))
+    expect(readTipsSeen(db)).toEqual({ lookup: true, listen: false })
+  })
+
+  /** 存坏了当没看过：多提示一次比永远不提示好 */
+  it("只认 '1'，别的值都当没看过", () => {
+    db.prepare("INSERT INTO settings (key, value) VALUES ('tips.seen.listen', 'yes')").run()
+    expect(readTipsSeen(db).listen).toBe(false)
   })
 })

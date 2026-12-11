@@ -82,7 +82,7 @@ describe.skipIf(!SMOKE)('L4 联网冒烟', () => {
   it('不存在的视频返回结构化错误，而不是崩溃', async () => {
     await expect(
       new YtDlpCaptionsSource().fetch('https://www.youtube.com/watch?v=aaaaaaaaaaa'),
-    ).rejects.toMatchObject({ code: 'VIDEO_RESTRICTED' })
+    ).rejects.toMatchObject({ code: 'VIDEO_UNAVAILABLE' })
   })
 
   /**

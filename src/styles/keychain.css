@@ -1,0 +1,102 @@
+/*
+  钥匙串说明（设计稿 Keychain.dc.html）。
+
+  一块浅灰底的说明，出现在设置的 API key 输入框下面、查词卡片的讲解位置、
+  字幕列的补标点提示位置。三处的容器样式各不相同，所以这里的按钮**不借用**
+  所在页面的 .badge / .text-btn（它们在设置页和顶栏里尺寸不一样），自己写全。
+*/
+
+.keychain-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: left;
+  /* 和出错提醒同一个动作：淡入一次。它在系统框弹出之前出现，系统框出来之后应用不再动 */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
+}
+
+/* 带按钮的那一种，行距放宽到 8px（设计稿右栏） */
+.keychain-notice:has(.keychain-notice-actions) {
+  gap: 8px;
+}
+
+.keychain-notice strong {
+  font-weight: 700;
+}
+
+.keychain-notice-body {
+  /* 设计稿的正文灰（#333333），index.css 里它叫 --primary-hover，同一个值 */
+  color: var(--primary-hover);
+}
+
+.keychain-notice-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+/* 次要按钮：白底墨色描边，40px 高。不是主要按钮——这一屏的主要按钮另有其人 */
+.keychain-notice .keychain-continue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  /* 按钮默认不继承字体（会落回 Arial）：先整个继承，再单设字号字重 */
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.keychain-notice .keychain-continue:hover {
+  background: var(--surface-sunken);
+  border-color: var(--text);
+  color: var(--text);
+}
+
+/* 文字按钮：带下划线的墨色字 */
+.keychain-notice .keychain-skip {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.keychain-notice .keychain-skip:hover {
+  color: var(--muted);
+  background: none;
+}
+
+.keychain-notice button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* 设置页：占满 AI 服务那一组的整行，夹在输入框和「保存」之间 */
+.llm-fields > .keychain-notice {
+  grid-column: 1 / -1;
+}
+
+/* 查词卡片里：和上面的词典内容隔开一点 */
+.explain > .keychain-notice {
+  margin-top: 4px;
+}

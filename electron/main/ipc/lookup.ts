@@ -117,15 +117,21 @@ export function registerLookupIpc(
       })
       // undefined 表示"这次不动 key"——设置页重新打开时输入框是空的，
       // 不区分的话，改个模型名就会把已存的 key 清掉。
-      if (input.apiKey !== undefined) llm.writeKey(input.apiKey)
+      if (input.apiKey !== undefined) llm.writeKey(db, input.apiKey)
 
       return { ok: true, settings: view(db) }
     } catch (e) {
-      // keystore.write 在加密不可用时会抛，这条要如实告诉用户
+      // 钥匙串没放行时 writeKey 会抛，这条要如实告诉用户
       const message = e instanceof Error ? e.message : '保存设置失败。'
       return { ok: false, error: { code: 'UNKNOWN', message } }
     }
   })
+
+  /**
+   * 界面已经说明过「系统接下来会问一次登录密码」、用户点了继续。
+   * 只记在主进程这次运行的内存里；这一下本身**不碰钥匙串**。
+   */
+  ipcMain.handle('keychain:consent', (): void => llm.consent())
 
   /** 设置页的「测试连接」：用最小的一次真实调用确认配置是通的 */
   ipcMain.handle('settings:probe', async (): Promise<ProbeResponse> => {

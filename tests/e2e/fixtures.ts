@@ -83,7 +83,27 @@ export const TAIL_CAPTIONS_FIXTURE = join(ROOT, 'tests', 'fixtures', 'tail-en.js
  */
 export const TAIL_EARLY_CAPTIONS_FIXTURE = join(ROOT, 'tests', 'fixtures', 'tail-early-en.json3')
 
+/*
+  首次启动引导默认当作"已经走完"。写进 process.env 而不是只放进下面 fixture 的 env：
+  有十来处用例自己起应用（验"重启之后还在"的那些），它们的 env 都是从 process.env 复制来的，
+  放在这里一处就都管住了。引导自己的用例用 `onboarded: false` 把它拿掉。
+*/
+process.env.SHADOW_ONBOARDED ??= '1'
+/*
+  启动加载画面和用到时的提示同理：自己起应用的那些用例也不该先等加载画面淡出、
+  也不该在字幕上方多出一条提示。专门测它们的用例走下面的 `splash` / `tips` 选项。
+*/
+process.env.SHADOW_SPLASH ??= '0'
+process.env.SHADOW_TIPS ??= '0'
+
 interface Options {
+  /**
+   * 首次启动引导是不是已经走完。默认 true——绝大多数用例验的是引导之后的应用。
+   * false = 一个真正第一次启动的应用：窗口一出来就是引导第 1 屏（onboarding.spec.ts）。
+   */
+  onboarded: boolean
+  /** 自检条显不显示。默认 true（测试靠它断言）；设 false 就是用户平时看到的样子 */
+  selfCheck: boolean
   /**
    * 是否注入假播放器。默认 true——默认 E2E 必须离线、确定性、快。
    * 真实 YouTube 播放由 @live 测试覆盖（test.use({ fakePlayer: false })）。
@@ -153,6 +173,14 @@ interface Options {
    */
   llmConfigured: boolean
   /**
+   * 环境变量里放一个（假的）API key。默认不放。
+   *
+   * 默认的替身模型不需要 key 就能答，所以设置里看到的仍是"没配 key"。
+   * 要验"配了 key 之后界面怎么说"（查词卡片不再提示去配置）时打开它。
+   * 值是假的，而且开着替身模型时它哪儿都不会被发出去。
+   */
+  llmKeyInEnv: boolean
+  /**
    * 自动字幕是否补标点。默认 true——真实运行就是这样。
    * 设 false 等于"用户没配 LLM"，用来验离线回退那条路。
    */
@@ -196,6 +224,17 @@ interface Options {
    * 单个数字则所有限额档位一律当那个数。「不限」永远不受它影响。
    */
   recordMaxBytes: string | null
+  /**
+   * 启动加载画面（Splash）。默认 `'off'`：四百多条用例不该每条都先等它淡出，
+   * 而且它盖着整个窗口，开着的话每条用例的第一次点击都得先等它。
+   * `'on'` 和正常启动一样；`'stall'` 让"就绪"永远不来，用来验 3 秒上限。
+   */
+  splash: 'on' | 'off' | 'stall'
+  /**
+   * 用到时才出现的提示（Tips）。默认 `false` = 当作都看过：每条用例都是全新的库，
+   * 不关的话字幕上方永远多一条提示，把量位置的用例全推歪。专门测提示的用例设 `true`。
+   */
+  tips: boolean
   /**
    * **应用启动之前**就往 userData 里放好一批录音（v2-M4 §6.7）。
    *
@@ -338,8 +377,6 @@ export interface SeedRecordings {
   maxBytes?: number
   /** 挂在哪个视频下。默认那个字幕替身用的 id */
   videoId?: string
-  /** 录音开关。默认 **true**——种了录音却关着开关，验不到任何东西 */
-  enabled?: boolean
 }
 
 /**
@@ -352,10 +389,7 @@ function seedRecordingsInto(userData: string, spec: SeedRecordings): void {
   const videoId = spec.videoId ?? 'UF8uR6Z6KLc'
   const db = openDb(join(userData, 'shadow.db'))
   try {
-    writeRecordConfig(db, {
-      enabled: spec.enabled ?? true,
-      ...(spec.maxBytes === undefined ? {} : { maxBytes: spec.maxBytes }),
-    })
+    if (spec.maxBytes !== undefined) writeRecordConfig(db, { maxBytes: spec.maxBytes })
     const pass = newRecordPass()
     for (let i = 0; i < spec.files; i += 1) {
       const res = saveRecording(
@@ -391,6 +425,8 @@ function seedRecordingsInto(userData: string, spec: SeedRecordings): void {
 export const test = base.extend<
   Options & { userDataDir: string; fetchLogPath: string; app: ElectronApplication; window: Page }
 >({
+  onboarded: [true, { option: true }],
+  selfCheck: [true, { option: true }],
   fakePlayer: [true, { option: true }],
   fixtureCaptions: [CAPTIONS_FIXTURE, { option: true }],
   fakeLlm: ['ok', { option: true }],
@@ -402,12 +438,15 @@ export const test = base.extend<
   fakeDict: [true, { option: true }],
   dictPath: [null, { option: true }],
   llmConfigured: [true, { option: true }],
+  llmKeyInEnv: [false, { option: true }],
   punctuate: [true, { option: true }],
   fixtureSource: [null, { option: true }],
   fixtureTitle: [null, { option: true }],
   fixtureDelay: [null, { option: true }],
   fixtureFetchLog: [false, { option: true }],
   recordMaxBytes: [null, { option: true }],
+  splash: ['off', { option: true }],
+  tips: [false, { option: true }],
   seedRecordings: [null, { option: true }],
   seedLegacyVocab: [null, { option: true }],
   seedV20Library: [false, { option: true }],
@@ -428,6 +467,7 @@ export const test = base.extend<
 
   app: async (
     {
+      onboarded,
       fakePlayer,
       fixtureCaptions,
       fakeLlm,
@@ -443,11 +483,15 @@ export const test = base.extend<
       fixtureDelay,
       fixtureFetchLog,
       recordMaxBytes,
+      splash,
+      tips,
       seedRecordings,
       seedLegacyVocab,
+      llmKeyInEnv,
       seedV20Library,
       dictPath,
       llmConfigured,
+      selfCheck,
       userDataDir,
       fetchLogPath,
     },
@@ -464,6 +508,9 @@ export const test = base.extend<
       SHADOW_PUNCTUATE: punctuate ? '1' : '0',
       NODE_ENV: 'test',
     }
+    // 自检条默认是藏着的；E2E 靠它断言 IPC / 数据库 / 词典，所以默认打开
+    if (selfCheck) env.SHADOW_SELFCHECK = '1'
+    else delete env.SHADOW_SELFCHECK
     // 必须真正不设这个变量，主进程才会走真实实现——设成 '0' 不够，
     // 有些开关只看"有没有设"。@live 测试就靠这条把真实依赖放进来。
     if (fixtureCaptions === null) delete env.SHADOW_FIXTURE_CAPTIONS
@@ -506,6 +553,8 @@ export const test = base.extend<
     if (dictPath === null) delete env.SHADOW_DICT_PATH
     else env.SHADOW_DICT_PATH = dictPath
 
+    if (llmKeyInEnv) env.SHADOW_LLM_API_KEY = 'sk-test-not-a-real-key'
+
     // 见 llmConfigured 的注释：必须显式删，不能只是"不设"
     if (!llmConfigured) {
       for (const k of [
@@ -525,6 +574,13 @@ export const test = base.extend<
     if (recordMaxBytes === null) delete env.SHADOW_RECORD_MAX_BYTES
     else env.SHADOW_RECORD_MAX_BYTES = recordMaxBytes
 
+    // 加载画面和提示：正常启动时这两个变量都不存在，所以"开着"= 真的删掉
+    if (splash === 'on') delete env.SHADOW_SPLASH
+    else env.SHADOW_SPLASH = splash === 'off' ? '0' : 'stall'
+
+    if (tips) delete env.SHADOW_TIPS
+    else env.SHADOW_TIPS = '0'
+
     /**
      * 代码层网络闸（v2 §2.1）。
      *
@@ -535,6 +591,10 @@ export const test = base.extend<
      */
     if (process.env.LIVE === '1') delete env.SHADOW_NO_NETWORK
     else env.SHADOW_NO_NETWORK = '1'
+
+    // 必须真正不设：主进程只认 '1'，不设时看的是库里有没有记过"引导已完成"
+    if (onboarded) env.SHADOW_ONBOARDED = '1'
+    else delete env.SHADOW_ONBOARDED
 
     // ⚠️ 种数据必须在 launch **之前**：应用一起来就会读配置和占用（§6.7
     // 的"启动时也检查一次"），启动之后再种就验不到那条路了
@@ -592,22 +652,13 @@ export async function waitReady(page: Page): Promise<void> {
 
 /** 把截图写到固定目录，方便人和 agent 事后直接翻看 */
 /**
- * 把「更多…」浮层点开。
- *
- * v2-M5 第 4 步把字幕头上那一排徽章（句数 / 字幕条数 / 来源 / 时间精度 /
- * 标点 / 重新补标点 / 读自本地库）收进了这个浮层（§7.1 第 7 条）——
- * 460px 宽的字幕列里那一排会折成两三行，把真正要看的全文挤下去。
- *
- * ⚠️ 这个助手改的**只是"怎么找到元素"**。浮层里的 testid、文案、data-*
- * 和搬家之前一个字不差，断言本身一条都没放宽。
- *
- * 已经开着就什么都不做：同一条用例里连着验好几个徽章时，
- * 第二次调用不该把它又关上。
+ * 打开「遮盖选项」浮层（v2.2）。遮盖模式和比例、「跟随播放」、字幕信息、「补标点」都在里面。
+ * 已经开着就什么都不做。
  */
 export async function openTranscriptInfo(page: Page): Promise<void> {
   const pop = page.getByTestId('transcript-info')
   if (await pop.isVisible()) return
-  await page.getByTestId('transcript-more').click()
+  await page.getByTestId('mask-options').click()
   await pop.waitFor()
 }
 
@@ -620,17 +671,60 @@ export async function closeTranscriptInfo(page: Page): Promise<void> {
 }
 
 /**
- * 断言这一次加载走的是本地缓存（「读自本地库」）。
+ * 打开「播放选项」浮层（跟读控制状态行最右边的入口）。单句循环、每句播完停下、速度都在里面。
+ * 已经开着就什么都不做。
+ */
+export async function openPlayOptions(page: Page): Promise<void> {
+  const pop = page.getByTestId('play-options')
+  if (await pop.isVisible()) return
+  await page.getByTestId('play-options-toggle').click()
+  await pop.waitFor()
+}
+
+/**
+ * 用键盘按下一个按钮（停在它上面按 Enter）。
  *
- * ⚠️ **验完一定要把浮层收起来。** 它是 absolute 定位、盖在全文右上角，
- * 开着不关的话后面点那一片的东西会被它挡住——v2-M5 第 4 步就踩了这个：
- * 只是在准备数据的辅助函数里留了个浮层，三条"点全文里的麦克风图标"
- * 的用例就开始超时，而报错只说"元素不可见"。
+ * 查词卡片开着时，鼠标点「遮盖选项」「播放选项」本身就是"点卡片外面"，卡片会先关；
+ * 要让卡片和小浮层同时开着，只能用键盘打开浮层。
+ * 程序里 focus() 的按钮不算"键盘走到的"（没有焦点环），这时按 Enter 会被播放页当成录音快捷键；
+ * 先 Shift+Tab 再 Tab 走回来，才是用户用键盘停在它上面的样子。
+ */
+export async function pressByKeyboard(page: Page, testId: string): Promise<void> {
+  const button = page.getByTestId(testId)
+  await button.focus()
+  // 先往后再回来：往前一格可能是视频的 iframe，焦点进了 iframe 等于点了视频，查词卡片会关
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Shift+Tab')
+  await expect(button).toBeFocused()
+  await page.keyboard.press('Enter')
+}
+
+/** 收起「播放选项」浮层 */
+export async function closePlayOptions(page: Page): Promise<void> {
+  const pop = page.getByTestId('play-options')
+  if (!(await pop.isVisible())) return
+  await page.keyboard.press('Escape')
+  await pop.waitFor({ state: 'detached' })
+}
+
+/**
+ * 在「播放选项」里点一项（`opt-loop` / `opt-pause` / `opt-rate-1.25` …），点完把浮层收起。
+ * 浮层开着会盖住跟读按钮的一角，用例接下来多半要点那些按钮。
+ */
+export async function setPlayOption(page: Page, testId: string): Promise<void> {
+  await openPlayOptions(page)
+  await page.getByTestId(testId).click()
+  await closePlayOptions(page)
+}
+
+/**
+ * 断言这一次加载走的是本地缓存。
+ *
+ * 标记挂在字幕栏的 `data-cached` 上，界面不显示（设计稿 PopMask 的字幕信息里没有这一行），
+ * 所以不用点开浮层。
  */
 export async function expectReadFromCache(page: Page): Promise<void> {
-  await openTranscriptInfo(page)
-  await expect(page.getByTestId('from-cache')).toBeVisible()
-  await closeTranscriptInfo(page)
+  await expect(page.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
 }
 
 /**
@@ -721,65 +815,152 @@ export function writeDb<T>(userDataDir: string, fn: (db: Database.Database) => T
 }
 
 /**
- * 通过进度条跳转到某个位置。
- * range 输入的 step 是 1000（拖动按秒对齐），传非整秒值 fill() 会直接报
- * Malformed value，所以这里向下对齐到步长。
+ * 把（假）播放器的播放位置直接挪到某处，返回挪到的毫秒数。
+ *
+ * 应用自己不画进度条：真实用户拖的是 YouTube 原生的那条，应用只看得到"位置跳了"。
+ * 这个函数走假播放器的 `fake-seek`，造的就是那个现象——
+ * 所以它等同于**用户拖了进度**：当前句会切到落点所在的那一句（见 store/player.ts）。
+ * 落点在当前句里面时，效果就只是"快进到这一句的某处"。
  */
 export async function seekTo(page: Page, ms: number): Promise<number> {
-  const seek = page.getByTestId('seek')
-  const step = Number((await seek.getAttribute('step')) ?? 1)
-  const max = Number((await seek.getAttribute('max')) ?? 0)
-  const aligned = Math.max(0, Math.min(Math.floor(ms / step) * step, Math.floor(max / step) * step))
-  await seek.fill(String(aligned))
-  return aligned
+  const target = Math.max(0, Math.round(ms))
+  await page.getByTestId('fake-player').evaluate((el, t) => {
+    el.dispatchEvent(new CustomEvent('fake-seek', { detail: t }))
+  }, target)
+  return target
+}
+
+/** 点第 index 句句尾的重播按钮（要先把鼠标移上去，它才显出来） */
+export async function replaySentence(page: Page, index: number): Promise<void> {
+  const row = page.getByTestId('sentence').nth(index)
+  await row.scrollIntoViewIfNeeded()
+  await row.hover()
+  await row.getByTestId('sentence-replay').click()
 }
 
 /**
- * 精确播放位置（毫秒）。
- * 不要读进度条的 value——range 的 step 是 1000，值会被吸附到整秒，
- * 拿它跟句子起止时间比会差最多 1 秒。
+ * 从第 index 句开始播，并把位置挪到这一句快结束的地方，然后等它在句末停下。
+ * 返回这一句的起止时间。
  */
+export async function playToEndOf(
+  page: Page,
+  index: number,
+): Promise<{ start: number; end: number }> {
+  const row = page.getByTestId('sentence').nth(index)
+  const start = Number(await row.getAttribute('data-start-ms'))
+  const end = Number(await row.getAttribute('data-end-ms'))
+  await replaySentence(page, index)
+  await seekTo(page, Math.max(start, end - 600))
+  await page
+    .locator(`[data-testid="shadow-bar"][data-paused="true"][data-index="${index}"]`)
+    .waitFor({ timeout: 8000 })
+  return { start, end }
+}
+
+/** 精确播放位置（挂在视频区上的 `data-current-ms`，由 200ms 的轮询写回） */
 export async function positionMs(page: Page): Promise<number> {
-  return Number(await page.getByTestId('controls').getAttribute('data-current-ms'))
+  return Number(await page.getByTestId('player-status').getAttribute('data-current-ms'))
+}
+
+/** 模拟用户点了播放器**自己的**播放 / 暂停键（YouTube 原生控件）。走假播放器的测试缝 */
+export async function nativePlay(page: Page): Promise<void> {
+  await page.getByTestId('fake-player').evaluate((el) => el.dispatchEvent(new CustomEvent('fake-play')))
+}
+
+export async function nativePause(page: Page): Promise<void> {
+  await page.getByTestId('fake-player').evaluate((el) => el.dispatchEvent(new CustomEvent('fake-pause')))
 }
 
 /**
- * 双击第 index 句的开头选中第一个词，返回实际被选中的词。
+ * 用鼠标点一下视频画面，并等应用把键盘焦点要回来。
  *
- * 用真实的双击而不是脚本设选区——走的是浏览器自己的选词逻辑，
- * 和用户操作完全一致。返回值取自气泡上的 data-term，所以不用去猜选中了哪个词。
+ * 假播放器的画面是一个真的 iframe（和 YouTube 的播放器一样），点它焦点就进 iframe——
+ * 外层页面的快捷键这时一个都收不到，要等应用把焦点要回来（PlayPage）。
+ * 应用不要的话这里会超时：这正是要抓的缺陷。
+ */
+export async function clickVideo(page: Page): Promise<void> {
+  await page.getByTestId('fake-player-frame').click()
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.tagName ?? ''), {
+      message: '点过视频之后键盘焦点一直留在 iframe 里',
+    })
+    .not.toBe('IFRAME')
+}
+
+/** 等查词卡片出来，返回卡片标题上的那个词（就是实际被查的词） */
+async function lookedUpTerm(page: Page): Promise<string> {
+  const card = page.getByTestId('lookup-card')
+  await card.waitFor()
+  return ((await card.getByTestId('lookup-term').textContent()) ?? '').trim()
+}
+
+/**
+ * **单击**第 index 句的第一个词（v2.2：单击一个词就查它，没有中间那个「查『xxx』」气泡了）。
+ * 等查词卡片出来，返回实际被查的词。
  */
 export async function selectFirstWord(page: Page, index = 0): Promise<string> {
-  const loc = page.getByTestId('sentence').nth(index)
+  const loc = page.getByTestId('sentence-text').nth(index)
   await loc.scrollIntoViewIfNeeded()
-
-  // 一句一行，但一句本身仍可能折行，boundingBox 的左上角不一定在文字上。
-  // 改成按第一个 client rect（这一句第一行的那一小块）算偏移量，才是它真正的开头。
-  //
-  // 也不要退化成 page.mouse.dblclick(绝对坐标)：那条路不会滚动，句子落在视口外时
-  // 选区变了、React 的 onMouseUp 却收不到，表现成"选中了但气泡不出来"。
-  const position = await loc.evaluate((el) => {
-    const box = el.getBoundingClientRect()
-    const first = el.getClientRects()[0]
-    return { x: first.left - box.left + 4, y: first.top - box.top + first.height / 2 }
+  /*
+    量的是第一个**没被遮的词**自己的矩形，点它的正中间。
+    不能按"这一句的左上角往里几个像素"算：换讲话人的句子开头有一个样式画的 `>>`，
+    那几个像素落在记号上，不在任何一个词上。
+  */
+  const point = await loc.evaluate((el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    let node: Node | null
+    while ((node = walker.nextNode())) {
+      if (node.parentElement?.closest('.mask')) continue
+      const m = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/u.exec(node.textContent ?? '')
+      if (!m) continue
+      const range = document.createRange()
+      range.setStart(node, m.index)
+      range.setEnd(node, m.index + m[0].length)
+      const r = range.getClientRects()[0]
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    }
+    throw new Error('这一句里没有可点的词')
   })
-
-  await loc.dblclick({ position })
-
-  const trigger = page.getByTestId('lookup-trigger')
-  await trigger.waitFor()
-  return (await trigger.getAttribute('data-term')) ?? ''
+  await page.mouse.click(point.x, point.y)
+  return lookedUpTerm(page)
 }
 
 /**
- * 选中一整句。
- *
- * 三击选中的范围不稳（跟折行有关），所以这里用 Range 精确圈住这一句，
- * 再派发真实的 mouseup 事件——走的还是组件上那个 onMouseUp 处理函数。
+ * 单击字幕里**第一次出现**的某个词（按整词匹配），等查词卡片出来。
+ * 点的是这个词在屏幕上的正中间——和用户拿鼠标点它是同一个动作。
+ */
+export async function clickWord(page: Page, word: string): Promise<string> {
+  const point = await page.evaluate((w) => {
+    const body = document.querySelector('[data-testid="transcript-body"]')
+    if (!body) throw new Error('全文视图还没出来')
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u')
+    let node: Node | null
+    while ((node = walker.nextNode())) {
+      if (!node.parentElement?.closest('[data-testid="sentence-text"]')) continue
+      const m = re.exec(node.textContent ?? '')
+      if (!m) continue
+      const range = document.createRange()
+      range.setStart(node, m.index)
+      range.setEnd(node, m.index + w.length)
+      // 字幕列表是平滑滚动的：这里要立刻滚到位，不然量到的是滚到一半时的位置
+      node.parentElement.scrollIntoView({ block: 'center', behavior: 'instant' })
+      const r = range.getClientRects()[0]
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    }
+    throw new Error(`全文里找不到单词 ${JSON.stringify(w)}`)
+  }, word)
+  await page.mouse.click(point.x, point.y)
+  return lookedUpTerm(page)
+}
+
+/**
+ * 拖选第 index 句的整句文字（用选区 + mouseup 模拟拖选松手），等查词卡片出来。
+ * 返回实际被查的文本。
  */
 export async function selectSentence(page: Page, index = 0): Promise<string> {
   await page.evaluate((i) => {
-    const el = document.querySelectorAll('[data-testid="sentence"]')[i]
+    const el = document.querySelectorAll('[data-testid="sentence-text"]')[i]
     const range = document.createRange()
     range.selectNodeContents(el)
     const sel = window.getSelection()!
@@ -787,52 +968,105 @@ export async function selectSentence(page: Page, index = 0): Promise<string> {
     sel.addRange(range)
     el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
   }, index)
-
-  const trigger = page.getByTestId('lookup-trigger')
-  await trigger.waitFor()
-  return (await trigger.getAttribute('data-term')) ?? ''
+  return lookedUpTerm(page)
 }
 
 /**
- * 精确选中全文里的某一段文字（必须原样存在）。
- *
- * 双击只能选到浏览器认的"词"，框不进标点；而查重出问题的恰恰是
- * "多框了一个句号"这种选区。所以这里按文本节点定位，再派发真实的 mouseup，
- * 走的还是组件上那个 onMouseUp 处理函数。
+ * 拖选字幕里第一次出现的一段文字（词组、带标点的片段都行），等查词卡片出来。
+ * 返回实际被查的文本（选区经过清理之后的样子）。
  */
 export async function selectText(page: Page, needle: string): Promise<string> {
   await page.evaluate((s) => {
     const body = document.querySelector('[data-testid="transcript-body"]')
     if (!body) throw new Error('全文视图还没出来')
-
     const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
     let node: Node | null
     while ((node = walker.nextNode())) {
+      // 只在句子的文字里找：查词卡片也在这个容器里，它里面的字不算
+      if (!node.parentElement?.closest('[data-testid="sentence-text"]')) continue
       const idx = (node.textContent ?? '').indexOf(s)
       if (idx < 0) continue
-
       const range = document.createRange()
       range.setStart(node, idx)
       range.setEnd(node, idx + s.length)
       const sel = window.getSelection()!
       sel.removeAllRanges()
       sel.addRange(range)
-      node.parentElement!.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      node.parentElement.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
       return
     }
     throw new Error(`全文里找不到 ${JSON.stringify(s)}`)
   }, needle)
-
-  const trigger = page.getByTestId('lookup-trigger')
-  await trigger.waitFor()
-  return (await trigger.getAttribute('data-term')) ?? ''
+  return lookedUpTerm(page)
 }
 
-/** 粘贴链接并加载，等到播放器可操作为止 */
-export async function loadVideo(page: Page, url: string, timeout = 15_000): Promise<void> {
+/**
+ * 回到首屏（v2.2）。播放视图里没有链接输入框，换视频要先点字幕栏的「换一个视频」。
+ * 已经在首屏就什么都不做。
+ */
+export async function goHome(page: Page): Promise<void> {
+  const input = page.getByTestId('url-input')
+  if (await input.isVisible()) return
+  await page.getByTestId('change-video').click()
+  await input.waitFor()
+}
+
+/**
+ * 在首屏填链接。**不点加载**——调用方自己决定点按钮还是按回车。
+ * 人在播放视图里时先回首屏（等同用户点「换一个视频」）。
+ */
+export async function fillUrl(page: Page, url: string): Promise<void> {
+  await goHome(page)
   await page.getByTestId('url-input').fill(url)
+}
+
+/** 加载一个视频并等到播放器就绪。换视频时会先回首屏 */
+export async function loadVideo(page: Page, url: string, timeout = 15_000): Promise<void> {
+  await fillUrl(page, url)
   await page.getByTestId('load-button').click()
   await page
     .locator('[data-testid="player-status"][data-status="ready"]')
     .waitFor({ timeout })
+}
+
+/**
+ * 给页面装一支**假麦克风**（v2.2 手动录音）。
+ *
+ * 把 `navigator.mediaDevices.getUserMedia` 换成一个返回合成音频流的函数：
+ * 一个 440Hz 的正弦波接到 MediaStreamDestination 上。应用那一侧走的是**完全真实**的路径
+ * （AudioContext 采样 → 攒 PCM → 编 WAV → IPC 落盘），只是声音不来自硬件——
+ * 所以不碰真实的麦克风，也不会弹系统授权框。
+ *
+ * @param mode 'tone' 正常出声；'denied' 模拟用户拒绝授权；'missing' 模拟没有麦克风
+ *
+ * 页面上会留下 `window.__micCalls`：getUserMedia 被调了几次（用来验"第一次按下才要权限"）。
+ */
+export async function installFakeMic(
+  page: Page,
+  mode: 'tone' | 'denied' | 'missing' = 'tone',
+): Promise<void> {
+  await page.evaluate((m) => {
+    const w = globalThis as unknown as { __micCalls: number; __micCtx?: AudioContext }
+    w.__micCalls = 0
+    navigator.mediaDevices.getUserMedia = async () => {
+      w.__micCalls += 1
+      if (m === 'denied') throw new DOMException('Permission denied', 'NotAllowedError')
+      if (m === 'missing') throw new DOMException('Requested device not found', 'NotFoundError')
+      const ctx = (w.__micCtx ??= new AudioContext())
+      const osc = ctx.createOscillator()
+      osc.frequency.value = 440
+      const gain = ctx.createGain()
+      gain.gain.value = 0.3
+      const dest = ctx.createMediaStreamDestination()
+      osc.connect(gain)
+      gain.connect(dest)
+      osc.start()
+      return dest.stream
+    }
+  }, mode)
+}
+
+/** getUserMedia 到目前为止被调了几次（见 installFakeMic） */
+export async function micCalls(page: Page): Promise<number> {
+  return page.evaluate(() => (globalThis as unknown as { __micCalls: number }).__micCalls)
 }

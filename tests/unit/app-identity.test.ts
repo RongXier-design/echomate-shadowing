@@ -115,6 +115,13 @@ describe('麦克风授权文案', () => {
     expect(copy).not.toContain('不会保存')
   })
 
+  /** v2.2：自动跟读删掉了，授权弹窗里不能再说"判断你是否跟读完成、自动继续播放" */
+  it('说的是现在真的会做的事：按下「开始录音」才录，不再提自动继续', () => {
+    expect(copy).toContain('按下「开始录音」')
+    expect(copy).not.toContain('自动继续')
+    expect(copy).not.toContain('是否跟读完成')
+  })
+
   /**
    * 只看**值**，注释不算。
    *

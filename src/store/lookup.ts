@@ -8,6 +8,7 @@ import type {
   SavedExplain,
 } from '@shared/types'
 import { useExplainStore } from './explain'
+import { announce } from './announce'
 
 /**
  * ⚠️ 只有两个状态（v2.1-M3-4 从四个减下来的）。
@@ -19,22 +20,28 @@ import { useExplainStore } from './explain'
  */
 export type LookupStatus = 'idle' | 'ready'
 
-/** 选中但还没查的那一小段，以及它在页面上的位置（用来定位「查词」气泡） */
+/**
+ * 正在查的那一小段：点中的一个词、拖选的一个词组，或者搜索框里输的词。
+ *
+ * v2.2 之前它还带着一对坐标，用来把「查『xxx』」气泡摆到选区旁边——
+ * 那个中间步骤去掉了（单击一个词就直接查），坐标也就没用了。
+ * 取而代之的是这段文字在句子里的位置：界面要把被查的词标成蓝底白字。
+ */
 export interface PendingSelection {
   term: string
   kind: LookupKind
   context: string
-  /** 相对全文容器的坐标 */
-  x: number
-  y: number
   /**
-   * 选中的那段文字在**第几个跟读单元**里。-1 = 没定位到。
+   * 这段文字在**第几个跟读单元**里。-1 = 不来自字幕（搜索框）。
    *
-   * 只为一件事：遮盖开着时，卡片上那行「原句」要把**同一句里仍被遮的词**
-   * 也盖住（§4B.4 的延伸，2026-10-10 定）。没有它就只能拿 context 字符串
-   * 去 units 里反查，两句话一模一样时会配错、挖的洞和屏幕上对不上。
+   * 两个用处：结果卡片紧贴在这一句下面；遮盖开着时判断这一句揭开了没有。
    */
   unitIndex: number
+  /**
+   * 在那一句原文（`unit.text`）里的起止下标，左闭右开。null = 不标。
+   * 拖选跨了好几句时只记落在第一句里的那一段。
+   */
+  span: { start: number; end: number } | null
 }
 
 interface LookupState {
@@ -69,11 +76,18 @@ interface LookupState {
    */
   contextIndex: number
 
-  setPending(p: PendingSelection | null): void
-  /** 从一段选中文本构造待查项；文本不可用时清空 */
-  select(text: string, context: string, x: number, y: number, unitIndex?: number): void
   /**
-   * 查本地词典。划词确认之后**立刻**调，不等用户点任何东西。
+   * 从一段文本构造待查项（清理选区文本、判断是词 / 词组 / 句子）。文本不可用时什么都不改。
+   * 返回构造成了没有——调用方据此决定要不要接着 `queryDict`。
+   */
+  select(
+    text: string,
+    context: string,
+    unitIndex?: number,
+    span?: { start: number; end: number } | null,
+  ): boolean
+  /**
+   * 查本地词典。点中一个词 / 拖选完**立刻**调，不等用户点任何东西。
    *
    * 整句不查词典（§5.3：选中整句直接给 AI 入口）——查出来也只是一堆单词释义。
    */
@@ -105,18 +119,19 @@ export const useLookupStore = create<LookupState>((set, get) => ({
   saving: false,
   contextIndex: -1,
 
-  setPending: (pending) => set({ pending }),
-
-  select(text, context, x, y, unitIndex = -1) {
+  select(text, context, unitIndex = -1, span = null) {
     const term = cleanSelection(text)
-    if (!term) {
-      set({ pending: null })
-      return
-    }
+    /*
+      清理完是空的（选中的全是标点 / 空白）：**不动现有的卡片**。
+      v2.2 之前这里会把 pending 清掉、让气泡消失；现在没有气泡，
+      而一次没选中东西的点击不该把正开着的查词结果关掉。
+    */
+    if (!term) return false
     set({
-      pending: { term, kind: inferLookupKind(term), context, x, y, unitIndex },
+      pending: { term, kind: inferLookupKind(term), context, unitIndex, span },
       contextIndex: unitIndex,
     })
+    return true
   },
 
   async queryDict() {
@@ -227,6 +242,8 @@ export const useLookupStore = create<LookupState>((set, get) => ({
     set({ saving: true })
     const res = await window.api.saveVocab(toSave)
     set({ saving: false, saved: res.ok, error: res.ok ? null : res.error })
+    // 按钮变绿是给看得见的人的，读屏用户靠这一句
+    if (res.ok) announce('已收藏到生词本')
   },
 
   forgetSaved: () => set({ saved: false }),

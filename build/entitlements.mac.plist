@@ -16,7 +16,7 @@
 
   问题在于将来：对外分发要公证（notarize），公证**强制要求**打开强化运行时。
   那一刻如果这条不在，macOS 会**静默拒绝**麦克风——
-  不报错、不弹窗，表现成"自动跟读永远检测不到说话"。
+  不报错、不弹窗，表现成"按了开始录音，却什么都没录上"。
   这正是 M4 在 NSMicrophoneUsageDescription 上踩过的同一种坑：
   两道闸，缺任何一道都是无声失败。
 
@@ -27,8 +27,7 @@
   ## 前三条是什么
 
   照抄 electron-builder 的默认模板，一个都不能少：
-    · allow-jit / allow-unsigned-executable-memory —— V8 和 wasm 要可执行内存
-      （onnxruntime-web 编译 wasm 走的就是这条）
+    · allow-jit / allow-unsigned-executable-memory —— V8 要可执行内存
     · disable-library-validation —— 加载 better-sqlite3 那个没被同一证书签过的
       .node 需要它（electron-builder#3940）
 -->
@@ -40,7 +39,7 @@
     <true/>
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
-    <!-- v1 VAD：麦克风。配套 Info.plist 的 NSMicrophoneUsageDescription -->
+    <!-- 跟读录音：麦克风。配套 Info.plist 的 NSMicrophoneUsageDescription -->
     <key>com.apple.security.device.audio-input</key>
     <true/>
   </dict>

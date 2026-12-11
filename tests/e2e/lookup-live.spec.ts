@@ -6,6 +6,7 @@ import {
   selectSentence,
   shoot,
   test,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -34,12 +35,11 @@ test.describe('@live 真实供应商查词', () => {
   test.skip(!configured, REASON)
 
   test('@live 真实 LLM 返回结构化释义，界面完整渲染', async ({ window }) => {
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await expect(window.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 
     const term = await selectFirstWord(window)
-    await window.getByTestId('lookup-trigger').click()
 
     // 真实模型比替身慢得多，单独放宽这一步
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready', {
@@ -72,12 +72,11 @@ test.describe('@live 真实供应商查词', () => {
   })
 
   test('@live 真实 LLM 的句子卡片内容不薄：翻译 + 整句解析 + 句中要点', async ({ window }) => {
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await expect(window.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 
     const sentence = await selectSentence(window, 1)
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready', {
       timeout: 90_000,
     })
@@ -113,12 +112,11 @@ test.describe('@live 真实供应商查词', () => {
   })
 
   test('@live 真实词典返回音标（查不到就如实留空，不拿模型的顶上）', async ({ window }) => {
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await expect(window.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 
     await selectFirstWord(window)
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready', {
       timeout: 90_000,
     })

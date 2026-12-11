@@ -146,7 +146,6 @@ test('1,000 条清理提示（打包版）：查词弹窗出提示 →「只保�
 
   // 划词 → 查词 → 卡片就绪，提示查完条数之后是 prompt
   await selectFirstWord(window, 0)
-  await window.getByTestId('lookup-trigger').click()
   await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await expect(notice(window)).toHaveAttribute('data-state', 'prompt')
   await expect(notice(window)).toBeVisible()
