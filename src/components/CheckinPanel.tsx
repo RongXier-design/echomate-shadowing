@@ -26,7 +26,7 @@ const LEGEND: Array<{ tier: number; label: string }> = [
 const timerPort: CheckinTimerPort = {
   snapshot() {
     const s = useStudyStore.getState()
-    return { day: s.timer.today, ms: s.todayMs, running: s.timer.running, goalMs: s.goalMs, unsent: hasUnsent(s.timer) }
+    return { day: s.timer.today, ms: s.todayMs, running: s.on, goalMs: s.goalMs, unsent: hasUnsent(s.timer) }
   },
   pause: () => useStudyStore.getState().pause(),
   load: () => useStudyStore.getState().load(),
@@ -59,7 +59,7 @@ export function CheckinPanel() {
   // 只读计时器 store（§9.0 决定 2：study.ts 一个字不改，只读它的 todayMs / timer.today）
   const liveDay = useStudyStore((s) => s.timer.today)
   const liveMs = useStudyStore((s) => s.todayMs)
-  const running = useStudyStore((s) => s.timer.running)
+  const running = useStudyStore((s) => s.on)
 
   const clearPhase = useCheckinStore((s) => s.clearPhase)
   const confirm = useCheckinStore((s) => s.confirm)

@@ -425,7 +425,7 @@ test('浮层里点「暂停」就停住；再次播放会重新自动开始', as
 })
 
 /**
- * 表开了之后**什么时候停只看用户**。
+ * 表开了之后，在 EchoMate 里面**什么时候停只看用户**（切到别的应用会停，见「切走就停」那一组）。
  *
  * 切到生词本、把视频暂停，计时都照常走。
  * 哪天有人加上"切页就停表"或"只在播放时计时"，这一条当场红。
@@ -982,6 +982,74 @@ async function emitPower(
     ;(powerMonitor as unknown as { emit(name: string): void }).emit(e)
   }, event)
 }
+
+/**
+ * 模拟 EchoMate 的主窗口失去 / 拿到焦点（v2.3「切走就停」）。
+ * BrowserWindow 的 blur / focus 会转成 app 的 browser-window-blur / -focus，主进程据此判断人在不在。
+ * E2E 的窗口是藏起来的、本来就没有焦点，所以 blur 之后「没有窗口有焦点」成立。
+ */
+async function emitWindow(app: ElectronApplication, event: 'blur' | 'focus'): Promise<void> {
+  await app.evaluate(({ BrowserWindow }, e) => {
+    BrowserWindow.getAllWindows()[0].emit(e)
+  }, event)
+}
+
+test.describe('切走就停（v2.3）', () => {
+  test('切到别的应用：数字停住、已走的那段写进库；切回来接着走；浮层一直说「计时中」', async ({
+    window,
+    app,
+    userDataDir,
+  }) => {
+    await startTimer(window)
+    await waitShownChange(window, '0:00')
+
+    await emitWindow(app, 'blur')
+    // 切走那一下就把已经走的时间写出去（不用等 30 秒的节流）
+    await expect.poll(() => studyRows(userDataDir).length, { timeout: 5_000 }).toBe(1)
+    const stored = studyRows(userDataDir)[0].ms
+    expect(stored).toBeGreaterThan(0)
+
+    // 切走期间一秒不记
+    const awayMs = await shownMs(window)
+    await window.waitForTimeout(2_000)
+    expect(await shownMs(window)).toBe(awayMs)
+    // 用户没点暂停：回来就接着走，所以仍算「计时中」
+    await expect(running(window, true)).toBeVisible()
+    await expect(window.getByTestId('study-toggle')).toHaveText('暂停')
+
+    await emitWindow(app, 'focus')
+    const back = await shown(window)
+    await waitShownChange(window, back)
+  })
+
+  test('点了「暂停」再切走、切回来：仍然暂停', async ({ window, app }) => {
+    await startTimer(window)
+    await pauseTimer(window)
+    await emitWindow(app, 'blur')
+    await window.waitForTimeout(300)
+    await emitWindow(app, 'focus')
+
+    await expect(running(window, false)).toBeVisible()
+    await expect(window.getByTestId('study-toggle')).toHaveText('继续')
+    const idle = await shown(window)
+    await window.waitForTimeout(2_000)
+    expect(await shown(window)).toBe(idle)
+  })
+
+  test('焦点一闪就回来（在 EchoMate 自己的窗口之间切换）：不算切走，不多写一次库', async ({
+    window,
+    app,
+    userDataDir,
+  }) => {
+    await startTimer(window)
+    await waitShownChange(window, '0:00')
+    await emitWindow(app, 'blur')
+    await emitWindow(app, 'focus')
+    await window.waitForTimeout(500)
+    expect(studyRows(userDataDir)).toHaveLength(0)
+    await expect(running(window, true)).toBeVisible()
+  })
+})
 
 test('preload 暴露了生命周期那两个方法', async ({ window }) => {
   const types = await window.evaluate(() => ({

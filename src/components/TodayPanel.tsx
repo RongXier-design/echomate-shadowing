@@ -55,7 +55,8 @@ function GoalProgress({ todayMs, goalMs }: { todayMs: number; goalMs: number }) 
  * 点外面或按 Esc 关闭。清零的确认框开着时这样关掉 = 取消（打卡 store 的 `close` 里复位）。
  */
 export function TodayPanel({ onClose }: { onClose: () => void }) {
-  const running = useStudyStore((s) => s.timer.running)
+  // 「计时中 / 暂停」按用户的选择显示（切走时表停着，但回来就接着走）
+  const running = useStudyStore((s) => s.on)
   const todayMs = useStudyStore((s) => s.todayMs)
   const goalMs = useStudyStore((s) => s.goalMs)
   const start = useStudyStore((s) => s.start)

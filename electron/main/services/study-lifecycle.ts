@@ -1,4 +1,4 @@
-import { app, powerMonitor, type BrowserWindow } from 'electron'
+import { app, BrowserWindow, powerMonitor } from 'electron'
 import { runQuitSequence } from './shutdown'
 
 /**
@@ -10,6 +10,8 @@ import { runQuitSequence } from './shutdown'
  *   1. **睡眠**：`suspend` 时让渲染层停表 + 补写；`resume` 时转为暂停。
  *   2. **退出**：退出前要渲染层把最后那一段写出去，等它写完再真的退。
  *   3. 跨 0 点在渲染层，和主进程无关。
+ *   4. **切走**（v2.3，2026-12-12 定）：EchoMate 不是当前在用的应用时（切到别的应用、最小化、Cmd+H）
+ *      停表，切回来接着走。用户自己点的「暂停」不受影响——那是渲染层的事，这里只报"人在不在"。
  *
  * ## 为什么这三条非得在主进程
  *
@@ -26,6 +28,9 @@ import { runQuitSequence } from './shutdown'
 
 /** 等渲染层把最后一段写完，最多等这么久 */
 export const FLUSH_TIMEOUT_MS = 300
+
+/** 窗口失焦后等这么久再判"人走了"：在 EchoMate 自己的两个窗口之间切换不算 */
+export const AWAY_SETTLE_MS = 100
 
 /** 渲染层写完之后回的那一声 */
 const ACK = 'study:flushed'
@@ -119,6 +124,41 @@ export function registerStudyLifecycle(getWindow: () => BrowserWindow | null): S
   powerMonitor.on('resume', onResume)
 
   /**
+   * 人在不在 EchoMate 里：**任何一个** EchoMate 窗口有焦点就算在（YouTube 登录窗口也是 EchoMate）。
+   *
+   * 看的是窗口级焦点（`browser-window-blur / -focus`），不是渲染层的 `window.onblur`：
+   * 后者在用户点进 YouTube 播放器（跨源 iframe）时也会触发，那会把"正在看视频"判成"走了"。
+   *
+   * blur 之后**等一下再看**：从主窗口切到登录窗口是先 blur 后 focus，中间那一瞬间没有窗口有焦点，
+   * 立刻判的话会多出一次"走了又回来"（多写一次库，表停一下又开）。
+   */
+  let away = false
+  let blurTimer: ReturnType<typeof setTimeout> | null = null
+  const report = (next: boolean) => {
+    if (next === away) return
+    away = next
+    const win = getWindow()
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return
+    win.webContents.send(away ? 'study:away' : 'study:back')
+  }
+  const onWindowBlur = () => {
+    if (blurTimer) clearTimeout(blurTimer)
+    blurTimer = setTimeout(() => {
+      blurTimer = null
+      if (!BrowserWindow.getFocusedWindow()) report(true)
+    }, AWAY_SETTLE_MS)
+  }
+  const onWindowFocus = () => {
+    if (blurTimer) {
+      clearTimeout(blurTimer)
+      blurTimer = null
+    }
+    report(false)
+  }
+  app.on('browser-window-blur', onWindowBlur)
+  app.on('browser-window-focus', onWindowFocus)
+
+  /**
    * 退出前把最后一段写出去。
    *
    * ⚠️ **必须拦一次再放行**，而且 `quitting` 这个标志是必须的：
@@ -186,6 +226,9 @@ export function registerStudyLifecycle(getWindow: () => BrowserWindow | null): S
     dispose() {
       powerMonitor.removeListener('suspend', onSuspend)
       powerMonitor.removeListener('resume', onResume)
+      app.removeListener('browser-window-blur', onWindowBlur)
+      app.removeListener('browser-window-focus', onWindowFocus)
+      if (blurTimer) clearTimeout(blurTimer)
       app.removeListener('before-quit', onBeforeQuit)
     },
   }

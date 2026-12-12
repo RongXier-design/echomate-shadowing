@@ -463,7 +463,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => {
 
         // 引导里播的那几句不算学习时长：先停表（停的那一下把已经走的时间照常记下），结束后照原样
         const study = useStudyStore.getState()
-        const studyRunning = study.timer.running
+        const studyRunning = study.on
         if (studyRunning) await study.pause()
 
         const [library, access] = await Promise.all([

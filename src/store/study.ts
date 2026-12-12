@@ -16,8 +16,18 @@ import type { StudyDayEntry, StudyResponse, StudyToday } from '@shared/types'
  *
  * ## 它**不**订阅任何东西
  *
- * 这个 store **不订阅 usePlayerStore、不认识当前在哪个 tab、不听 blur / focus /
- * visibilitychange**。切到生词本、视频暂停、窗口放到后面，计时照常走。
+ * 这个 store **不订阅 usePlayerStore、不认识当前在哪个 tab**。切到生词本、视频暂停，计时照常走。
+ *
+ * ## 切走就停（v2.3，2026-12-12 定）
+ *
+ * EchoMate 不是当前在用的应用时（切到别的应用、最小化）表停下，切回来接着走。
+ * 「人在不在」由主进程看窗口焦点判断、推过来（`leave()` / `back()`，见 study-lifecycle.ts），
+ * 这里**不听**渲染层的 blur / focus：点进 YouTube 播放器（跨源 iframe）也会让渲染层 blur。
+ *
+ * 两种「停」分开记：
+ *   · 用户点的「暂停」：`on` 变 false，切回来也不走；
+ *   · 切走造成的停：`on` 仍是 true（界面照样显示「计时中」），只是表不走，切回来自动接着走。
+ * 切走期间开始播放视频（自动开表那条）也只是记下「要走」，等人回来才真的开始。
  *
  * v2.2 起表是**自动开**的：视频一开始播，顶栏的 StudyTimer 组件替用户调一次
  * `start()`（原来要手动点「开始学习」，第一次用的人会把它当成第一步）。
@@ -120,8 +130,15 @@ function playBeep(): void {
 }
 
 export interface StudyState {
-  /** 累加状态机的状态（shared/study-timer.ts） */
+  /** 累加状态机的状态（shared/study-timer.ts）。`timer.running` = 表此刻真的在走 */
   timer: StudyTimerState
+  /**
+   * 用户要它走吗（界面上「计时中 / 暂停」看这个）。
+   * 和 `timer.running` 只差在「人切走了」那一段：那时 on 为 true、表不走。
+   */
+  on: boolean
+  /** EchoMate 此刻不是当前在用的应用（主进程推过来） */
+  away: boolean
   /** 今日目标毫秒数，0 = 不设目标。权威值来自主进程的快照 */
   goalMs: number
   /** 今天累计（毫秒）= 库里已确认的 + 还没写出去的。显示就读它 */
@@ -167,6 +184,10 @@ export interface StudyState {
   suspend(): Promise<void>
   resume(): Promise<void>
   quit(): Promise<void>
+  /** 人切走了：表在走就停下（停的那一下把已经走的时间照常写出去），记着「回来接着走」 */
+  leave(): Promise<void>
+  /** 人回来了：走之前表在走，就接着走 */
+  back(): Promise<void>
   /** 拆掉 ticker。页面卸载时调，别让一个没人管的 interval 继续跑 */
   teardown(): void
 }
@@ -174,6 +195,8 @@ export interface StudyState {
 export function createStudyStore(deps: StudyDeps): UseBoundStore<StoreApi<StudyState>> {
   return create<StudyState>((set, get) => {
     let ticker: ReturnType<typeof setInterval> | null = null
+    /** 用户要它走，只是人切走了，表先停着（切回来就开） */
+    let held = false
 
     const stopTicker = () => {
       if (ticker) {
@@ -202,7 +225,7 @@ export function createStudyStore(deps: StudyDeps): UseBoundStore<StoreApi<StudyS
       const s = get()
       const step = stepStudyTimer(s.timer, event, s.goalMs)
 
-      set({ timer: step.state, todayMs: studyTodayMs(step.state) })
+      set({ timer: step.state, todayMs: studyTodayMs(step.state), on: step.state.running || held })
 
       // 达成那一跳：开关开着才响一声（默认关）。响一声就完事——
       // 不停播放、不停计时，这一层连那两件事的入口都没有
@@ -259,6 +282,8 @@ export function createStudyStore(deps: StudyDeps): UseBoundStore<StoreApi<StudyS
 
     return {
       timer: initialStudyTimer(deps.now()),
+      on: false,
+      away: false,
       goalMs: DEFAULT_STUDY_GOAL_MS,
       todayMs: 0,
       beepOn: false,
@@ -318,10 +343,18 @@ export function createStudyStore(deps: StudyDeps): UseBoundStore<StoreApi<StudyS
       },
 
       async start() {
+        // 人不在 EchoMate 里（比如切走时视频还在播、开始了下一句）：先记下「要走」，回来再开
+        if (get().away) {
+          held = true
+          set({ on: true })
+          return
+        }
         await apply({ type: 'start', mono: deps.mono(), wall: deps.now() })
       },
 
       async pause() {
+        // 用户自己点的暂停：连「回来接着走」一起取消
+        held = false
         await apply({ type: 'pause', mono: deps.mono(), wall: deps.now() })
       },
 
@@ -334,11 +367,29 @@ export function createStudyStore(deps: StudyDeps): UseBoundStore<StoreApi<StudyS
       },
 
       async resume() {
+        // 醒来一律转暂停（§5.2），切走时攒下的「回来接着走」也作废：合盖之前人早就不在了
+        held = false
         await apply({ type: 'resume', mono: deps.mono(), wall: deps.now() })
       },
 
       async quit() {
         await apply({ type: 'quit', mono: deps.mono(), wall: deps.now() })
+      },
+
+      async leave() {
+        if (get().away) return
+        set({ away: true })
+        if (!get().timer.running) return
+        held = true
+        await apply({ type: 'pause', mono: deps.mono(), wall: deps.now() })
+      },
+
+      async back() {
+        if (!get().away) return
+        set({ away: false })
+        if (!held) return
+        held = false
+        await apply({ type: 'start', mono: deps.mono(), wall: deps.now() })
       },
 
       teardown() {
