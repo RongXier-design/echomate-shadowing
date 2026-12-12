@@ -387,8 +387,8 @@ test.describe('重新看一遍上手引导', () => {
     await expect(cover(window)).toHaveAttribute('data-screen', 'mic-ok')
     await window.getByTestId('onboarding-next').click()
     await expect(banner(window)).toHaveAttribute('data-step', 'listen')
-    // 引导里这个视频看起来没录过：没有回听那一行
-    await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+    // 引导里这个视频看起来没录过：回听那一行是灰的
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'false')
 
     await window.keyboard.press('Space')
     const end = Number(await window.getByTestId('sentence').first().getAttribute('data-end-ms'))

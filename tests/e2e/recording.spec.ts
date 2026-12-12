@@ -566,8 +566,8 @@ test.describe('手动录音', () => {
     await expect(window.getByTestId('shadow-hint')).toHaveText(
       '麦克风开着。读完按 ↩ 结束录音，不会自动停。',
     )
-    // 录的时候没有回听那一行
-    await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+    // 录的时候回听那一行是灰的
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'false')
 
     mkdirSync(SCREENSHOT_DIR, { recursive: true })
     await window.screenshot({ path: join(SCREENSHOT_DIR, 'record-recording.png') })
@@ -663,9 +663,9 @@ test.describe('手动录音', () => {
     }
 
     expect((await toggle(window).textContent())?.replace(/\s+/g, ' ').trim()).toBe('重录 ↩')
-    await expect(window.getByTestId('record-review-row')).toBeVisible()
-    await expect(window.getByTestId('record-listen')).toBeVisible()
-    await expect(window.getByTestId('record-compare')).toBeVisible()
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'true')
+    await expect(window.getByTestId('record-listen')).toBeEnabled()
+    await expect(window.getByTestId('record-compare')).toBeEnabled()
     await expect(window.getByTestId('shadow-sub')).toHaveText('听一下读得怎么样')
     await expect(window.getByTestId('shadow-hint')).toHaveText(
       '满意就按 Space 继续下一句，不满意按 ↩ 重录。',
@@ -698,7 +698,7 @@ test.describe('手动录音', () => {
     await toggle(window).click()
     await window.waitForTimeout(1200)
     await toggle(window).click()
-    await expect(window.getByTestId('record-listen')).toBeVisible()
+    await expect(window.getByTestId('record-listen')).toBeEnabled()
 
     await watchAudio(window)
     await window.keyboard.press('l')
@@ -722,8 +722,8 @@ test.describe('手动录音', () => {
     // 重录：明显短一些的一遍
     await window.keyboard.press('Enter')
     await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
-    // 重录的时候回听那一行收起来（放出来的声音会被录进去）
-    await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+    // 重录的时候回听那一行变灰（放出来的声音会被录进去）
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'false')
     await window.waitForTimeout(700)
     await window.keyboard.press('Enter')
 
@@ -888,15 +888,15 @@ test.describe('回听', () => {
   test('这一句有录音时才出现回听那一行；没录过的句子上没有', async ({ window }) => {
     await pausedWithRecording(window, 0)
 
-    await expect(window.getByTestId('record-listen')).toBeVisible()
-    await expect(window.getByTestId('record-compare')).toBeVisible()
+    await expect(window.getByTestId('record-listen')).toBeEnabled()
+    await expect(window.getByTestId('record-compare')).toBeEnabled()
     await expect(window.getByTestId('record-done')).toBeVisible()
     // 「重录」是第二行那个录音键，不在回听这一行里
     await expect(window.getByTestId('record-toggle')).toContainText('重录')
 
-    // 换到没录过的下一句：整行收起来
+    // 换到没录过的下一句：整行变灰
     await playToEndOf(window, 1)
-    await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'false')
     await expect(window.getByTestId('record-done')).toHaveCount(0)
     await expect(window.getByTestId('record-toggle')).toContainText('开始录音')
   })
@@ -945,7 +945,7 @@ test.describe('回听', () => {
     await expect(bar(window)).toHaveAttribute('data-review', '', { timeout: 10_000 })
     await expect(bar(window)).toHaveAttribute('data-index', '0')
     await expect(bar(window)).toHaveAttribute('data-paused', 'true')
-    await expect(window.getByTestId('record-listen')).toBeVisible()
+    await expect(window.getByTestId('record-listen')).toBeEnabled()
     await expect(playing(window)).toHaveCount(0)
   })
 
@@ -1014,7 +1014,7 @@ test.describe('回听', () => {
 
       await expect.poll(async () => (await audioState(window))?.paused).toBe(true)
       await expect(bar(window)).toHaveAttribute('data-review', '')
-      await expect(window.getByTestId('record-listen')).toHaveCount(0)
+      await expect(window.getByTestId('record-listen')).toBeDisabled()
     })
 
     test('「重复本句」：录音停下，原声从句首播起', async ({ window }) => {
@@ -1035,7 +1035,7 @@ test.describe('回听', () => {
 
       await expect.poll(async () => (await audioState(window))?.paused).toBe(true)
       await expect(bar(window)).toHaveAttribute('data-review', '')
-      await expect(window.getByTestId('record-listen')).toHaveCount(0)
+      await expect(window.getByTestId('record-listen')).toBeDisabled()
     })
 
     test('点「停」：立刻停在当前句', async ({ window }) => {
@@ -1101,12 +1101,12 @@ test.describe('回听', () => {
     expect((await list(window)).map((e) => e.unitIndex)).toEqual([1, 2, 3])
 
     await playToEndOf(window, 1)
-    await expect(window.getByTestId('record-review-row')).toBeVisible()
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'true')
 
     for (const i of [2, 3]) {
       await playToEndOf(window, i)
       await expect(bar(window)).toHaveAttribute('data-phase', 'turn')
-      await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+      await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'false')
       await expect(window.getByTestId('record-done')).toHaveCount(0)
       await expect(window.getByTestId('record-toggle')).toContainText('开始录音')
     }
@@ -1120,7 +1120,7 @@ test.describe('回听', () => {
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
     await playToEndOf(window, 0)
-    await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'false')
     await expect(bar(window)).toHaveAttribute('data-record-unit', '')
   })
 })
@@ -1494,12 +1494,12 @@ test.describe('断句参数改了之后', () => {
   }
 
   /**
-   * 这一句的录音**现在还算不算数**：停到它的句末，看有没有回听那一行。
+   * 这一句的录音**现在还算不算数**：停到它的句末，看回听那一行能不能按。
    * （v2.2 之前看的是全文里那个麦克风图标；图标去掉了，回听只针对当前句。）
    */
   async function hasReview(window: Page, index: number): Promise<boolean> {
     await playToEndOf(window, index)
-    return (await window.getByTestId('record-review-row').count()) === 1
+    return (await window.getByTestId('record-review-row').getAttribute('data-enabled')) === 'true'
   }
 
   /**

@@ -191,7 +191,7 @@ test.describe('一句一句地自动跟读', () => {
     // 说到一半的那段照样交回来存下
     await expect(bar(window)).toHaveAttribute('data-phase', 'done')
     await expect(window.getByTestId('record-done')).toBeVisible()
-    await expect(window.getByTestId('record-review-row')).toBeVisible()
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'true')
     await window.waitForTimeout(1500)
     await expect(bar(window)).toHaveAttribute('data-index', '1')
     expect((await vad(window))?.armed).toBe(false)
@@ -258,6 +258,38 @@ test.describe('一句一句地自动跟读', () => {
     await expect(note).toBeHidden()
     await turnOn(window)
     await expect.poll(async () => (await vad(window))?.armed).toBe(true)
+  })
+})
+
+test.describe('回听那一行（v2.3：一直在最下面）', () => {
+  test('没录音时也在、两个按钮是灰的；按 L / O 什么都不做，不会把自动跟读的这一句收走；录下后变能按', async ({
+    window,
+  }) => {
+    await open(window)
+    const row = window.getByTestId('record-review-row')
+    // 刚加载完、还没开始：行就在，按钮灰着
+    await expect(row).toBeVisible()
+    await expect(row).toHaveAttribute('data-enabled', 'false')
+    await expect(window.getByTestId('record-listen')).toBeDisabled()
+    await expect(window.getByTestId('record-compare')).toBeDisabled()
+    const h = (await window.getByTestId('shadow-bar').boundingBox())!.height
+
+    await turnOn(window)
+    await playToEndOf(window, 1)
+    await expect.poll(async () => (await vad(window))?.armed).toBe(true)
+    await window.keyboard.press('KeyL')
+    await window.keyboard.press('KeyO')
+    // 自动跟读还在听这一句
+    await window.waitForTimeout(300)
+    expect((await vad(window))?.armed).toBe(true)
+    await expect(window.getByTestId('record-audio')).not.toHaveAttribute('src', /blob:/)
+
+    await speak(window, 'start')
+    await window.keyboard.press('Enter')
+    await expect(row).toHaveAttribute('data-enabled', 'true')
+    await expect(window.getByTestId('record-listen')).toBeEnabled()
+    // 有没有录音，整块的高度都不跳
+    expect((await window.getByTestId('shadow-bar').boundingBox())!.height).toBe(h)
   })
 })
 

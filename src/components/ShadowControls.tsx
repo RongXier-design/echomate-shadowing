@@ -289,6 +289,8 @@ export function ShadowControls() {
     recording: rec.phase === 'recording',
     hasRecording: entry !== null,
   })
+  /** 回听那一行的两个按钮能不能按：停在这一句、而且这一句有录音（行本身一直在） */
+  const canReview = phase === 'done' && !!entry
   const yourTurn = phase === 'turn' || phase === 'recording' || phase === 'done'
   /**
    * 「继续」是不是此刻该按的那个键。轮到用户时是；视频停着等用户开始时也是
@@ -666,61 +668,64 @@ export function ShadowControls() {
       )}
 
       {/*
-        回听（§6.1）。**只在停在某句、而且这句已经有录音时出现**——
-        没有录音时「听我的」「原声接我的」没有内容。只针对当前句。
-        v2.3 挪到整块的最下面、按钮比上面那排小一号（play.css 的 .ep-shadow-review）。
+        回听（§6.1）。只针对当前句。
+        v2.3 挪到整块的最下面、按钮比上面那排小一号（play.css 的 .ep-shadow-review），并且**一直在**
+        （2026-12-12 定）：以前只在这句有录音时出现，整块的高度跟着跳、视频忽大忽小。
+        现在没录音时两个按钮变灰按不动（和自动跟读关着时的微调一样），L / O 也不起作用（store 里挡）。
       */}
-      {phase === 'done' && entry && (
-        <div className="ep-shadow-review" data-testid="record-review-row">
-          <span className="ep-shadow-review-label">回听</span>
-          <button
-            type="button"
-            className={`ep-btn${ring('listen')}`}
-            data-testid="record-listen"
-            // 正在出声的是它：底边一条静止的墨线（play.css），读屏念成"已按下"
-            data-playing={review?.kind === 'mine' || undefined}
-            aria-pressed={review?.kind === 'mine'}
-            inert={locked('listen')}
-            onClick={() => void recordListen()}
-          >
-            <Icon name="play-solid" size={12} /> 听我的 <Kbd>L</Kbd>
-          </button>
-          <button
-            type="button"
-            className={`ep-btn${ring('compare')}`}
-            data-testid="record-compare"
-            data-playing={review?.kind === 'compare' || undefined}
-            aria-pressed={review?.kind === 'compare'}
-            inert={locked('compare')}
-            onClick={() => void recordCompare()}
-          >
-            <Icon name="play-solid" size={12} /> 原声接我的 <Kbd>O</Kbd>
-          </button>
-          {review && (
-            <>
-              {/* 按回听阶段换 key：从原声换到自己的录音那一下，这行字重新淡出来一次 */}
-              <span
-                key={`${review.kind}:${review.stage}`}
-                className="ep-shadow-reviewing"
-                data-testid="record-review-state"
-              >
-                {review.kind === 'compare' && review.stage === 'original'
-                  ? '正在播原声…'
-                  : '正在播你的录音…'}
-              </span>
-              <button
-                type="button"
-                className="ep-link"
-                data-testid="record-stop"
-                inert={locked('stop-review')}
-                onClick={recordStopReview}
-              >
-                停
-              </button>
-            </>
-          )}
-        </div>
-      )}
+      <div className="ep-shadow-review" data-testid="record-review-row" data-enabled={canReview}>
+        <span className="ep-shadow-review-label">回听</span>
+        <button
+          type="button"
+          className={`ep-btn${ring('listen')}`}
+          data-testid="record-listen"
+          // 正在出声的是它：底边一条静止的墨线（play.css），读屏念成"已按下"
+          data-playing={review?.kind === 'mine' || undefined}
+          aria-pressed={review?.kind === 'mine'}
+          disabled={!canReview}
+          title={canReview ? undefined : '录下这一句之后才能回听'}
+          inert={locked('listen')}
+          onClick={() => void recordListen()}
+        >
+          <Icon name="play-solid" size={12} /> 听我的 <Kbd>L</Kbd>
+        </button>
+        <button
+          type="button"
+          className={`ep-btn${ring('compare')}`}
+          data-testid="record-compare"
+          data-playing={review?.kind === 'compare' || undefined}
+          aria-pressed={review?.kind === 'compare'}
+          disabled={!canReview}
+          title={canReview ? undefined : '录下这一句之后才能回听'}
+          inert={locked('compare')}
+          onClick={() => void recordCompare()}
+        >
+          <Icon name="play-solid" size={12} /> 原声接我的 <Kbd>O</Kbd>
+        </button>
+        {review && (
+          <>
+            {/* 按回听阶段换 key：从原声换到自己的录音那一下，这行字重新淡出来一次 */}
+            <span
+              key={`${review.kind}:${review.stage}`}
+              className="ep-shadow-reviewing"
+              data-testid="record-review-state"
+            >
+              {review.kind === 'compare' && review.stage === 'original'
+                ? '正在播原声…'
+                : '正在播你的录音…'}
+            </span>
+            <button
+              type="button"
+              className="ep-link"
+              data-testid="record-stop"
+              inert={locked('stop-review')}
+              onClick={recordStopReview}
+            >
+              停
+            </button>
+          </>
+        )}
+      </div>
 
       {/*
         第一次录完音时的提示：L / O 两个键（设计稿 Tips）。看过或者回听过一次之后不再出现。

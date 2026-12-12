@@ -28,6 +28,7 @@ import type { PlayOptions, RecordConfig, ShadowUnit, ShadowVadConfig } from '@sh
 import { parseStartMs, parseVideoId } from '@shared/youtube'
 import { useMaskStore } from './mask'
 import { useRecordingStore } from './recording'
+import { hasValidRecording } from '@shared/recording'
 import { createAdapter } from '../player/createAdapter'
 import type { PlayerAdapter, PlayerStatus } from '../player/types'
 import { classifyMicError, MicUnavailable, startMicRecording, type MicRecording } from '../recorder/mic'
@@ -1117,6 +1118,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const index = s.shadowIndex
       // 正在录的时候不回听：放出来的声音会被麦克风收回去
       if (index < 0 || !s.pausedForShadow || s.rec.phase !== 'idle') return
+      // 这一句没有录音：按钮是灰的，按 L 也什么都不做——尤其不能把自动跟读的这一句收走
+      if (!hasValidRecording(useRecordingStore.getState().entries, index, s.units)) return
 
       /**
        * **先把上一条收掉。** 光设新 src 不够：如果上一次是「原声接我的」
@@ -1152,6 +1155,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const unit = s.units[index]
       if (index < 0 || !unit || !adapter || !s.pausedForShadow) return
       if (s.rec.phase !== 'idle') return
+      // 同「听我的」：没有录音时按 O 什么都不做
+      if (!hasValidRecording(useRecordingStore.getState().entries, index, s.units)) return
 
       takeover()
       stopReview()

@@ -328,7 +328,7 @@ test.describe('最小窗口', () => {
     await expect(window.getByTestId('record-live')).toBeVisible()
     await window.waitForTimeout(800)
     await window.getByTestId('record-toggle').click()
-    await expect(window.getByTestId('record-review-row')).toBeVisible()
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'true')
     await expectFitsAtMinimum(window, '录下')
     // 自动跟读那一行（开关 + 三个微调）在最窄处也排在一行里
     const autoTops = await window
@@ -339,7 +339,7 @@ test.describe('最小窗口', () => {
     await installFakeMic(window, 'denied')
     await window.getByTestId('record-toggle').click()
     await expect(window.getByTestId('mic-error')).toBeVisible()
-    await expect(window.getByTestId('record-review-row')).toBeVisible()
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'true')
     await expectFitsAtMinimum(window, '录下 + 出错说明', false)
     for (const id of ['shadow-state', 'record-toggle', 'auto-shadow-row', 'record-review-row', 'shadow-hint', 'mic-error']) {
       await expect(window.getByTestId(id), `${id} 不在可视区里`).toBeInViewport({ ratio: 1 })

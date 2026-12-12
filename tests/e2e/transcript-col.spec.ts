@@ -512,10 +512,10 @@ test('停在句末且这句有录音：状态行右边写「已录下」，多�
   )
   await openVideo(window)
 
-  // 播放中：没有回听那一行，也不写「已录下」
+  // 播放中：回听那一行是灰的，也不写「已录下」
   await window.getByTestId('shadow-continue').click()
   await expect(window.locator('[data-testid="shadow-bar"][data-phase="playing"]')).toBeVisible()
-  await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+  await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'false')
   await expect(window.getByTestId('record-done')).toHaveCount(0)
   await shoot(window, 'col-2-shadow-playing')
 
