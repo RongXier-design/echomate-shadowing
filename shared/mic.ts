@@ -44,5 +44,31 @@ export function micFailureCopy(kind: MicFailureKind): MicFailureCopy {
   return COPY[kind]
 }
 
+/**
+ * 自动跟读开不了麦 / 语音检测起不来时说的话（v2.3）。
+ *
+ * 和录音那三句分开写：录音失败的后果是"这一句没法录"，自动跟读失败的后果是
+ * "已经退回手动"——读完要自己按 Space。把后果说清楚，用户才不会站在那儿等它自动继续。
+ * 关掉再打开「自动跟读」就会重试一次，不用重开应用。
+ */
+const AUTO_COPY: Record<MicFailureKind, MicFailureCopy> = {
+  permission: {
+    title: '没有麦克风权限，自动跟读用不了',
+    body: '到「系统设置 › 隐私与安全性 › 麦克风」里打开 EchoMate 的开关，再把自动跟读关掉重开。现在读完按 Space 继续。',
+  },
+  device: {
+    title: '没找到可用的麦克风，自动跟读用不了',
+    body: '接上麦克风后，把自动跟读关掉重开。现在读完按 Space 继续。',
+  },
+  init: {
+    title: '自动跟读没能启动',
+    body: '把自动跟读关掉重开试试。现在读完按 Space 继续。',
+  },
+}
+
+export function autoShadowFailureCopy(kind: MicFailureKind): MicFailureCopy {
+  return AUTO_COPY[kind]
+}
+
 /** 录着录着麦克风没了（被拔掉、权限被收回）。已经录到的那一段照样存下来 */
 export const MIC_LOST_MESSAGE = '麦克风中途断开了，录音到此为止。已经录到的部分保存下来了。'

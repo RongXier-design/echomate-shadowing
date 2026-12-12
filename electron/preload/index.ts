@@ -346,6 +346,13 @@ const api = {
   fakePlayer: process.argv.includes('--shadow-fake-player'),
 
   /**
+   * 是否用假的语音检测（自动跟读）。只有主进程在 SHADOW_FAKE_VAD=1 下启动时才为 true：
+   * E2E 用它从测试里直接发"开口 / 说完 / 误触发"，不加载模型、不靠真人对着麦克风说话。
+   * 正常启动的应用永远是 false。
+   */
+  fakeVad: process.argv.includes('--shadow-fake-vad'),
+
+  /**
    * 是不是打包后的应用（v2-M6，BACKLOG #49）。
    *
    * 来源是主进程的 `app.isPackaged`，经 `additionalArguments` 传过来，

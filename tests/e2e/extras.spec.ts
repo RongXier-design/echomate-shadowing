@@ -365,7 +365,7 @@ test.describe('用到时才出现的提示', () => {
       // 下一句录完也不再出现
       await window.getByTestId('record-stop').click()
       await recordUnit(window, 2)
-      await expect(window.getByTestId('record-review-row')).toBeVisible()
+      await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'true')
       await expect(window.getByTestId('tip-listen')).toHaveCount(0)
     })
 

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { maskedWordIndices, splitWords } from '@shared/mask'
 import { hasOwnPunctuation } from '@shared/punctuation-rule'
+import { hasValidRecording } from '@shared/recording'
 import { StatusNote } from './StatusNote'
 import { Tip } from './Tip'
 import { findActiveUnitIndex } from '@shared/transcript'
@@ -15,6 +16,7 @@ import { useCaptionsStore } from '../store/captions'
 import { useLookupStore } from '../store/lookup'
 import { useMaskStore } from '../store/mask'
 import { usePlayerStore } from '../store/player'
+import { useRecordingStore } from '../store/recording'
 import { useUiStore } from '../store/ui'
 import { useModalFocus } from '../hooks/useModalFocus'
 import { usePopoverDismiss } from '../hooks/usePopoverDismiss'
@@ -352,6 +354,13 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
   const captionsVideoId = useCaptionsStore((s) => s.videoId)
 
   const playUnit = usePlayerStore((s) => s.playUnit)
+  /**
+   * 逐句回听（v2.3，照 v2.1 的「全文里逐句回听」）：有录音的句子句尾一个小喇叭。
+   * 哪几句有录音、还算不算数（断句变过就对不上了）和跟读控制看的是同一个 `hasValidRecording`。
+   */
+  const recordings = useRecordingStore((s) => s.entries)
+  const recordListenUnit = usePlayerStore((s) => s.recordListenUnit)
+  const listeningUnit = usePlayerStore((s) => (s.review?.fromTranscript ? s.review.unit : -1))
 
   /**
    * 遮盖（§4B）。
@@ -923,6 +932,27 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
                     ⚠️ 图标是 SVG、没有文字子节点：放成文字的话它会进这一句的 textContent，
                     框选整句复制时末尾多出一个字符。
                   */}
+                  {/*
+                    这一句自己的录音（只在有录音时出现，而且一直看得见，不用悬停）。
+                    **只是播放入口**：点它不改当前句、不跳视频、不动播放器（v2.1 §6.1 的规矩）。
+                    正在播的就是它时再点一次是停。
+                    图标是 SVG、没有文字子节点，同样不进这一句的 textContent。
+                  */}
+                  {hasValidRecording(recordings, i, units) && (
+                    <button
+                      type="button"
+                      className="ep-listen"
+                      data-testid="sentence-listen"
+                      data-index={i}
+                      data-playing={listeningUnit === i || undefined}
+                      aria-pressed={listeningUnit === i}
+                      aria-label={listeningUnit === i ? `停止播放第 ${i + 1} 句的录音` : `听第 ${i + 1} 句你自己的录音`}
+                      title="听你自己读的这一句（不会跳转视频）"
+                      onClick={() => void recordListenUnit(i)}
+                    >
+                      <Icon name="volume-2" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="ep-replay"

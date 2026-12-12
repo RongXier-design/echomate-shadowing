@@ -15,13 +15,24 @@ import {
 import { MIC_LOST_MESSAGE, type MicFailureKind } from '@shared/mic'
 import { DEFAULT_RECORD_CONFIG, isRecordFull, sanitizeRecordConfig } from '@shared/record-config'
 import { DEFAULT_SHADOW_CONFIG, shadowSignature } from '@shared/shadow-config'
-import type { PlayOptions, RecordConfig, ShadowUnit } from '@shared/types'
+import {
+  IDLE_AUTO_SHADOW,
+  isAutoRecording,
+  isListening,
+  stepAutoShadow,
+  type AutoShadowEvent,
+  type AutoShadowState,
+} from '@shared/shadow-vad'
+import { DEFAULT_VAD_CONFIG, sanitizeVadConfig } from '@shared/vad-config'
+import type { PlayOptions, RecordConfig, ShadowUnit, ShadowVadConfig } from '@shared/types'
 import { parseStartMs, parseVideoId } from '@shared/youtube'
 import { useMaskStore } from './mask'
 import { useRecordingStore } from './recording'
+import { hasValidRecording } from '@shared/recording'
 import { createAdapter } from '../player/createAdapter'
 import type { PlayerAdapter, PlayerStatus } from '../player/types'
-import { classifyMicError, startMicRecording, type MicRecording } from '../recorder/mic'
+import { classifyMicError, MicUnavailable, startMicRecording, type MicRecording } from '../recorder/mic'
+import { createVadEngine, type VadEngine } from '../vad/engine'
 
 /** 轮询播放位置的间隔。TDD §7.3 的跟读状态机也按这个节奏判断单元边界。 */
 export const TICK_MS = 200
@@ -53,16 +64,27 @@ const SELF_PAUSE_GRACE_MS = 500
  * 「继续」/ 空格才往下走。字幕还没好时是普通播放（「先看一遍」）。
  * （句末停不停、之后接哪一句，可以用跟读控制状态行右边的「播放选项」改：
  * 两个开关的四种组合见 shared/play-options.ts，这里只照它说的做。）
- * 自动跟读（VAD 判停、自动续播、超时退回手动）整个删掉了——
- * 什么时候往下走、什么时候录音，都由用户按键决定。
  *
- * ## 录音完全由用户控制
+ * ## 手动录音由用户控制
  *
- * 轮到用户时按回车开始录，再按回车结束，**不会自动停**（评估报告 D1 / D2：
- * 以前录没录、何时结束都由语音检测模型说了算，用户看不出来）。
+ * 轮到用户时按回车开始录，再按回车结束，**不会自动停**。
  * 没有"录音开关"：任何时候都可以录，第一次按下时才请求麦克风权限。
  * 开麦本身在 src/recorder/mic.ts，片段落盘在 store/recording.ts，
  * 这里只管"现在在不在录、录的是哪一句"。
+ *
+ * ## 自动跟读（v2.3 加回来，可选、默认关）
+ *
+ * 开着时，停在句末就开麦听：一开口自动开始录（界面和手动录音的「正在录」一模一样），
+ * 读完静下来、倒计时到了就自动保存并播下一句；等太久没开口就退回手动，这一句不再等。
+ * 用户任何时候自己动手（回车录音 / 结束录音、回听）都优先，这一句随即交给用户。
+ *
+ * v2.2 删掉它的理由是"录没录、何时结束由模型说了算，用户看不出来"（评估报告 D1 / D2）。
+ * 加回来时这一条由界面解决：开口那一刻起就显示「正在录 0:03」和音量条，存下之后显示「已录下」。
+ *
+ * 分三层，各自不认识对方：
+ *   · shared/shadow-vad.ts  纯状态机——什么时候该开麦、该续播。不认识麦克风
+ *   · src/vad/engine.ts     麦克风与模型——有没有人在说话。不认识跟读单元
+ *   · 这里                  把两者接起来，并把"开口了"翻译成录音状态（rec）
  *
  * ## 播放和进度用的是 YouTube 自己的控件
  *
@@ -79,6 +101,15 @@ const SELF_PAUSE_GRACE_MS = 500
  * 判断"是不是我们自己发的指令"靠顺序：凡是我们要播，**先改状态再发指令**
  * （`pausedForShadow` 先变成 false），所以"还停在句末却开始播了"只可能来自外面。
  */
+
+/**
+ * 自动跟读的引擎此刻怎么样。
+ *   · off         没建（自动跟读关着，或者还没打开过视频）
+ *   · starting    正在加载模型 / 要麦克风权限
+ *   · ready       建好了，停在句末时会开麦
+ *   · unavailable 建不起来或者跑着跑着坏了：退回手动，`autoError` 说原因。关掉再打开 = 重试
+ */
+export type VadStatus = 'off' | 'starting' | 'ready' | 'unavailable'
 
 /** 录音现在处于什么状态。"录完了"不在这里——它由"这一句有没有录音"推出来 */
 export type RecPhase =
@@ -168,12 +199,23 @@ interface PlayerState {
     kind: 'mine' | 'compare'
     unit: number
     stage: 'original' | 'mine'
+    /**
+     * 从字幕里那一句句尾的小喇叭点出来的（v2.3，照 v2.1 的「全文里逐句回听」）。
+     * 它**不绑在跟读状态上**：不改当前句、不跳视频、不动播放器，可以听任何一句。
+     * 结束只有三条路：播完、再点一次喇叭（或点另一句的喇叭）、换视频 / 回首屏。
+     */
+    fromTranscript?: boolean
   } | null
   /** 轻提示：这条录音播不了 / 录音到了时长上限。换句时清掉 */
   notice: string | null
 
-  /** 录音的状态，以及录的是哪一句、从什么时候开始（界面据此显示「正在录 0:03」） */
-  rec: { phase: RecPhase; unit: number; startedAt: number }
+  /**
+   * 录音的状态，以及录的是哪一句、从什么时候开始（界面据此显示「正在录 0:03」）。
+   *
+   * `auto` = 这一次是自动跟读录的（用户一开口就开始）。界面上和手动录音**完全一样**，
+   * 区别只在背后：音频来自语音检测引擎、不是 src/recorder/mic.ts；结束由状态机或用户决定。
+   */
+  rec: { phase: RecPhase; unit: number; startedAt: number; auto?: boolean }
   /** 麦克风没拿到的原因（给用户看的整句话）。null = 没出过事。下一次开始录音或换句时清掉 */
   micError: MicFailureKind | null
   /**
@@ -196,7 +238,15 @@ interface PlayerState {
    */
   rate: number
 
-  /** 启动时把存好的跟读配置读回来（录音上限 + 断句指纹 + 播放选项）。**不碰麦克风** */
+  /** 自动跟读的开关和三个微调（存在库里）。默认关 */
+  vad: ShadowVadConfig
+  vadStatus: VadStatus
+  /** 自动跟读开不了麦 / 起不来的原因。null = 没出过事。关掉再打开时清掉 */
+  autoError: MicFailureKind | null
+  /** 自动跟读的状态机（shared/shadow-vad.ts）。界面不直接显示它，测试和调试看 */
+  auto: AutoShadowState
+
+  /** 启动时把存好的跟读配置读回来（录音上限 + 断句指纹 + 播放选项 + 自动跟读）。**不碰麦克风** */
   loadShadowConfig(): Promise<void>
   /** 改播放选项里的一项并记住。速度会立刻设到播放器上 */
   setPlayOption(patch: Partial<PlayOptions>): Promise<void>
@@ -208,6 +258,8 @@ interface PlayerState {
   holdGuidePlayOptions(on: boolean): void
   /** 录音空间上限（设置页的四个档位，§6.7）。0 = 不限 */
   setRecordMaxBytes(maxBytes: number): Promise<void>
+  /** 改自动跟读的开关 / 微调并记住。开关拨下去立刻生效（建引擎 / 拆引擎） */
+  setVadConfig(patch: Partial<ShadowVadConfig>): Promise<void>
 
   // ── 回听（§6.1 / §6.3）──
   /**
@@ -223,6 +275,11 @@ interface PlayerState {
   recordCompare(): Promise<void>
   /** 「停」/ 播完了：退出回听，停在当前句 */
   recordStopReview(): void
+  /**
+   * 字幕里句尾的小喇叭：听第 index 句自己的录音（v2.3）。只是播放——不改当前句、不跳视频。
+   * 正在播的就是这一句时再点一次是停。
+   */
+  recordListenUnit(index: number): Promise<void>
 
   // ── 手动录音 ──
   /**
@@ -321,6 +378,22 @@ let mic: MicRecording | null = null
 let micEpoch = 0
 let recTimer: ReturnType<typeof setTimeout> | null = null
 
+/** 自动跟读的引擎（麦克风 + 模型）。命令式句柄，不进 state */
+let engine: VadEngine | null = null
+/** 认领哪一次建引擎的结果：加载模型那一两秒里用户可能已经关掉了 */
+let engineEpoch = 0
+/** 引擎此刻是不是开着麦。同步的闸，防止一次切换里连发两个 arm（真正的串行化在引擎里） */
+let micOpen = false
+/**
+ * 第几遍跟读（每次状态机说 newPass 就 +1），以及这一遍是为哪一句。
+ *
+ * 一段话的音频要到**说完**才交回来，那时用户可能已经按了 Space 去了下一句、
+ * 或者在同一句上「重复本句」开始了新的一遍。开口那一刻记下"这是哪一句的哪一遍"，
+ * 交回来时据此决定记在哪句名下、还算不算数（见 onSpeechEnd）。
+ */
+let pass = { unit: -1, id: 0 }
+let speech: { unit: number; pass: number } | null = null
+
 /**
  * 麦克风此刻的音量，0～1；没在录时是 0。
  *
@@ -328,7 +401,9 @@ let recTimer: ReturnType<typeof setTimeout> | null = null
  * 放进 state 会让整个跟读控制跟着音量的节奏重渲染。音量条自己定时来读。
  */
 export function micLevel(): number {
-  return mic?.level() ?? 0
+  if (mic) return mic.level()
+  // 自动跟读录着的时候，音量来自语音检测引擎（它手里有麦克风的每一帧）
+  return usePlayerStore.getState().rec.auto ? (engine?.level() ?? 0) : 0
 }
 
 export const usePlayerStore = create<PlayerState>((set, get) => {
@@ -374,6 +449,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       recTimer = null
     }
     if (s.rec.phase === 'idle') return
+
+    /**
+     * 自动跟读录着的这一次：停麦就行。说到一半的那段由引擎在 disarm 时交回来，
+     * 照常记在开口时那一句名下（onSpeechEnd）——离开这一句是保存，不是丢弃。
+     * 状态机那一侧由调用方后面那次 syncAuto() 推出来（换句了 / 不再停在句末）。
+     */
+    if (s.rec.auto) {
+      set({ rec: IDLE_REC, ...(note ? { notice: note } : {}) })
+      closeMic()
+      return
+    }
 
     // 作废还在路上的那次 recordStart
     micEpoch += 1
@@ -451,6 +537,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     const s = get()
     const r = s.review
     if (!r) return
+    /**
+     * 字幕小喇叭点出来的那种不看当前句（见 review.fromTranscript）：拿"当前跟读句"去判它的话，
+     * 点第 12 句的喇叭会在下一个 200ms 轮询里被当成"离开了第 5 句"而掐掉。
+     */
+    if (r.fromTranscript) {
+      if (s.videoId === null) stopReview()
+      return
+    }
     if (s.videoId !== null && s.pausedForShadow && s.shadowIndex === r.unit) return
     stopReview()
   }
@@ -464,6 +558,190 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   /** 我们要跳转了（同样要在 `adapter.seekTo()` 之前调：出发点得是跳之前的位置） */
   const markSelfSeek = (ms: number) => {
     selfSeek = { ms, from: adapter?.currentMs() ?? 0, at: Date.now() }
+  }
+
+  // ── 自动跟读的接线 ──────────────────────────────────────────────────
+
+  /** 引擎开着麦就关掉（说到一半的那段会经 onSpeechEnd 交回来） */
+  const closeMic = () => {
+    if (!micOpen) return
+    micOpen = false
+    void engine?.disarm()
+  }
+
+  /** 引擎跟着状态机走：该听的 phase 开麦，其余一律关 */
+  const reconcileEngine = (state: AutoShadowState) => {
+    const want = engine !== null && isListening(state)
+    if (want === micOpen) return
+    micOpen = want
+    void (want ? engine?.arm() : engine?.disarm())
+  }
+
+  /**
+   * 把一个事件喂给状态机，并执行它要求的事。
+   *
+   * 自动续播就是**调用手动的那个 `shadowContinue`**，不是另写一条路径——
+   * 两条路径的话，"手动能用但自动跳错句"这种事迟早会发生，而且很难看出来。
+   */
+  const dispatch = (event: AutoShadowEvent) => {
+    const s = get()
+    const { state, action, newPass } = stepAutoShadow(s.auto, event, s.vad)
+
+    // 这一句开始新的一遍：上一遍攒在内存里还没落盘的片段扔掉（每句只留最新一次，§6.4）
+    if (newPass) {
+      pass = { unit: state.unit, id: pass.id + 1 }
+      if (s.videoId) useRecordingStore.getState().beginUnit(s.videoId, state.unit)
+    }
+
+    /**
+     * 状态机说"用户开口了"→ 界面进「正在录」；不再是了 → 收起来。
+     * 只管自动录的那一种（`rec.auto`），手动录音一根手指都不碰。
+     */
+    const recNow = get().rec
+    if (isAutoRecording(state) && recNow.phase === 'idle') {
+      set({ rec: { phase: 'recording', unit: state.unit, startedAt: Date.now(), auto: true }, notice: null })
+    } else if (!isAutoRecording(state) && recNow.auto) {
+      set({ rec: IDLE_REC })
+    }
+
+    if (state !== s.auto) set({ auto: state })
+    reconcileEngine(state)
+    if (action === 'continue') get().shadowContinue()
+  }
+
+  /**
+   * 这一刻该为哪一句听。-1 = 不该听：没开自动跟读、引擎没好、没停在句末、
+   * 在走上手引导（引导要一步一步按键，不能替用户翻页）。
+   */
+  const listenUnit = (): number => {
+    const s = get()
+    if (!s.vad.enabled || s.vadStatus !== 'ready' || heldPlayOptions) return -1
+    if (!s.pausedForShadow || s.shadowIndex < 0 || s.units.length === 0) return -1
+    return s.shadowIndex
+  }
+
+  /**
+   * 每次播放器状态可能变化之后都调它（轮询里每 200ms 也调一次）。
+   * **漏调的代价是残留上一句的判定**，所以不用"进入/离开"那种成对的开关，每次都重算。
+   */
+  const syncAuto = () => {
+    const s = get()
+    // 引擎还没建、而自动跟读开着、页面上有视频：补建（打开视频之后第一次需要时）
+    if (s.vad.enabled && s.vadStatus === 'off' && s.videoId && !heldPlayOptions) void ensureEngine()
+    dispatch({ type: 'sync', unit: listenUnit(), at: Date.now() })
+  }
+
+  /** 用户在这一句上自己动手了（回车录音、结束录音、回听）：这一句交给用户 */
+  const takeover = () => {
+    if (get().auto.phase !== 'idle') dispatch({ type: 'takeover', at: Date.now() })
+  }
+
+  /**
+   * 一段话说完了，带着音频。**先记到开口时那一句名下、落盘，再喂给状态机**——
+   * 顺序不能反：状态机这一下可能当场要求「继续」（倒计时为 0 时），
+   * 当前句已经变成下一句，反过来写录音会挂到隔壁那句名下，而时长、字节、界面全都对得上。
+   */
+  const onSpeechEnd = (audio?: Float32Array) => {
+    const s = get()
+    const tag = speech
+    speech = null
+    /**
+     * 还算不算数：开口之后，同一句上又开始了新的一遍（「重复本句」播完又停下）——
+     * 那是上一遍的尾巴，不能接到新的一遍前面。换到别的句子则照常存回原来那句。
+     */
+    const stale = !tag || (tag.unit === pass.unit && tag.pass !== pass.id)
+    const unitInfo = tag ? s.units[tag.unit] : undefined
+    if (!stale && tag && unitInfo && s.videoId && audio && audio.length > 0) {
+      const recording = useRecordingStore.getState()
+      if (isRecordFull(recording.usage)) {
+        // 空间满了存不下：照常判"读完没有"、照常续播，只是这一句没录上（和手动录音同一句提示）
+        recording.hitFull()
+      } else {
+        recording.collect(s.videoId, tag.unit, audio)
+        /**
+         * **每段都存一次**，不等这一句结束：用户可能直接退出应用，已经读出来的东西必须已经在盘上。
+         * 不 await——存盘慢不该让状态机等着，失败由 recording store 自己说。
+         */
+        void recording.commit(s.videoId, tag.unit, {
+          startMs: unitInfo.startMs,
+          endMs: unitInfo.endMs,
+          text: unitInfo.text,
+          segSig: s.segSig,
+        })
+      }
+    }
+    dispatch({ type: 'speech-end', at: Date.now() })
+  }
+
+  /** 拆掉引擎并回到"没在听"。关自动跟读、回首屏都走它 */
+  const dropEngine = () => {
+    engineEpoch += 1
+    const dying = engine
+    engine = null
+    // 先关麦（说到一半的那段照常交回来存下），再拆——两步在引擎里是串行的
+    if (dying && micOpen) void dying.disarm()
+    micOpen = false
+    void dying?.destroy()
+    set({ auto: IDLE_AUTO_SHADOW, ...(get().rec.auto ? { rec: IDLE_REC } : {}) })
+  }
+
+  /** 降级：退回手动，并把原因说出来。建引擎时失败、跑着跑着权限被收回、麦克风被拔，都走这里 */
+  const degrade = (kind: MicFailureKind) => {
+    const dying = engine
+    engine = null
+    micOpen = false
+    void dying?.destroy()
+    set({
+      vadStatus: 'unavailable',
+      autoError: kind,
+      auto: IDLE_AUTO_SHADOW,
+      ...(get().rec.auto ? { rec: IDLE_REC } : {}),
+    })
+  }
+
+  /**
+   * 需要的时候才建引擎：**自动跟读开着、而且页面上有视频**。
+   *
+   * 不在应用启动时建：那会在用户还没表达任何跟读意图时就弹出麦克风授权，
+   * 这种弹窗最容易被顺手点"拒绝"。也不拖到第一次停下来才建：模型加载要一两秒，
+   * 第一句会明显干等。打开视频时建正好——那时视频正在播第一句，加载藏在里面。
+   */
+  const ensureEngine = async () => {
+    const s = get()
+    if (!s.vad.enabled || engine || s.vadStatus === 'starting' || s.vadStatus === 'unavailable') return
+    const epoch = ++engineEpoch
+    set({ vadStatus: 'starting', autoError: null })
+    try {
+      const created = await createVadEngine(get().vad, {
+        onSpeechStart: () => {
+          speech = { unit: pass.unit, pass: pass.id }
+          dispatch({ type: 'speech-start', at: Date.now() })
+        },
+        onSpeechEnd,
+        onMisfire: () => {
+          speech = null
+          dispatch({ type: 'misfire', at: Date.now() })
+        },
+        // vad-web 的 errored 是终态，重试没用，只能降级
+        onFailure: (kind) => {
+          if (epoch === engineEpoch) degrade(kind)
+        },
+      })
+      // 加载期间用户可能已经关掉了——就地销毁，别留一个没人管的麦克风
+      if (epoch !== engineEpoch) {
+        void created.destroy()
+        return
+      }
+      engine = created
+      micOpen = false
+      set({ vadStatus: 'ready' })
+      syncAuto()
+    } catch (e) {
+      if (epoch !== engineEpoch) return
+      console.warn('[auto-shadow] 启动失败：', e)
+      // 运行期即时降级，不需要重开应用。`vad.enabled` 保持为 true（用户的意图没变）
+      degrade(e instanceof MicUnavailable ? e.kind : 'init')
+    }
   }
 
   const startTicker = () => {
@@ -564,6 +842,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           markSelfPause()
           adapter.pause()
           set({ pausedForShadow: true })
+          // 停下来了：自动跟读开着的话这就开麦等你开口（不等下一跳）
+          syncAuto()
         } else if (action === 'replay') {
           // 听完一遍了，揭开它（和下面"直接播过去"同一个理由），再从句首来
           useMaskStore.getState().revealUnit(s.shadowIndex)
@@ -597,6 +877,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
 
       reconcileReview()
+
+      // 自动跟读：倒计时和超时靠这一跳推进；顺便重算一次该听哪一句（漏不掉，见 syncAuto）
+      dispatch({ type: 'tick', at: now })
+      syncAuto()
     }, TICK_MS)
   }
 
@@ -624,6 +908,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       micError: null,
     })
     reconcileReview()
+    syncAuto()
     // 停着的时候拖的进度：从落点播起来（已经在播就不用再发指令）
     if (get().status !== 'playing' && get().status !== 'ended') adapter?.play()
   }
@@ -692,6 +977,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       micError: null,
     })
     reconcileReview()
+    // 要播了：自动跟读先关麦（不然视频的声音会被当成你在读）
+    syncAuto()
     // 这是我们自己的跳转，不是用户拖的
     markSelfSeek(unit.startMs)
     landing = { index, at: Date.now() }
@@ -732,6 +1019,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     notice: null,
     rec: IDLE_REC,
     micError: null,
+    vad: DEFAULT_VAD_CONFIG,
+    vadStatus: 'off',
+    autoError: null,
+    auto: IDLE_AUTO_SHADOW,
 
     async loadShadowConfig() {
       const saved = await window.api.getShadowConfig()
@@ -741,6 +1032,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({
         ...(heldPlayOptions ? {} : { playOptions }),
         record: sanitizeRecordConfig(saved.record),
+        vad: sanitizeVadConfig(saved.vad ?? {}),
         // 指纹按**主进程清洗后**的参数算，和它落库时用的是同一个函数
         segSig: shadowSignature(saved),
       })
@@ -767,6 +1059,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       await useRecordingStore.getState().loadUsage()
     },
 
+    async setVadConfig(patch) {
+      const prev = get().vad
+      // 先改界面，再落库：开关拨下去要立刻有反应，不等一次 IPC
+      const next = sanitizeVadConfig({ ...prev, ...patch })
+      set({ vad: next })
+      engine?.setConfig(next)
+
+      if (next.enabled !== prev.enabled) {
+        if (!next.enabled) {
+          dropEngine()
+          set({ vadStatus: 'off', autoError: null })
+        } else {
+          // 关掉再打开 = 重试一次授权 / 初始化，不必重开应用（v1 TDD §3.6）
+          set({ vadStatus: 'off', autoError: null })
+          syncAuto()
+        }
+      }
+
+      const saved = await window.api.setShadowConfig({ vad: patch })
+      // 主进程清洗过的值为准（超范围被钳制）；这期间用户又按了一下的话以最新的为准，不回退
+      if (get().vad === next) set({ vad: sanitizeVadConfig(saved.vad) })
+    },
+
     async setPlayOption(patch) {
       // 先改界面和播放器，再落库：开关拨下去要立刻有反应，不等一次 IPC
       const next = sanitizePlayOptions({ ...get().playOptions, ...patch })
@@ -786,6 +1101,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       heldPlayOptions = on ? get().playOptions : null
       set({ playOptions: next, rate: next.rate })
       adapter?.setRate(next.rate)
+      // 引导期间自动跟读停用（引导要一步一步按键）；结束后照用户的开关恢复
+      syncAuto()
     },
 
     attachReviewAudio(el) {
@@ -801,12 +1118,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const index = s.shadowIndex
       // 正在录的时候不回听：放出来的声音会被麦克风收回去
       if (index < 0 || !s.pausedForShadow || s.rec.phase !== 'idle') return
+      // 这一句没有录音：按钮是灰的，按 L 也什么都不做——尤其不能把自动跟读的这一句收走
+      if (!hasValidRecording(useRecordingStore.getState().entries, index, s.units)) return
 
       /**
        * **先把上一条收掉。** 光设新 src 不够：如果上一次是「原声接我的」
        * 而且还在播原声那一半，视频正响着——不显式暂停的话，
        * 接下来会变成视频和录音一起响。
        */
+      // 回听 = 用户自己动手了：自动跟读关麦（外放的录音不能被当成你在读），这一句交给用户
+      takeover()
       const prev = s.review
       if (prev?.kind === 'compare' && prev.stage === 'original') adapter?.pause()
       stopReview()
@@ -834,7 +1155,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const unit = s.units[index]
       if (index < 0 || !unit || !adapter || !s.pausedForShadow) return
       if (s.rec.phase !== 'idle') return
+      // 同「听我的」：没有录音时按 O 什么都不做
+      if (!hasValidRecording(useRecordingStore.getState().entries, index, s.units)) return
 
+      takeover()
       stopReview()
       if (!(await loadReviewAudio(index))) return
       if (!adapter || !get().pausedForShadow || get().shadowIndex !== index) return
@@ -864,6 +1188,30 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       stopReview()
     },
 
+    async recordListenUnit(index) {
+      const s = get()
+      // 正在录的时候不放：放出来的声音会被麦克风收回去
+      if (s.rec.phase !== 'idle' || index < 0) return
+      const prev = s.review
+      // 正在播的就是这一句：这一下是"停"
+      if (prev?.fromTranscript && prev.unit === index) {
+        stopReview()
+        return
+      }
+      // 自动跟读开着麦的话先关：外放的录音不能被当成你在读（这一句随即交给你，和回听一样）
+      takeover()
+      if (prev?.stage === 'original') {
+        markSelfPause()
+        adapter?.pause()
+      }
+      stopReview()
+      if (!(await loadReviewAudio(index))) return
+      // 取字节是异步的：回来时视频可能已经换了
+      if (get().videoId !== s.videoId) return
+      set({ review: { kind: 'mine', unit: index, stage: 'mine', fromTranscript: true }, notice: null })
+      playReviewAudio()
+    },
+
     async recordStart() {
       const s = get()
       const index = s.shadowIndex
@@ -881,6 +1229,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return
       }
 
+      // 手动录音 = 用户自己动手了：自动跟读先关麦、这一句交给用户（两个人抢一个麦克风会录乱）
+      takeover()
       // 回听正响着的话先停：不然录进去的是自己上一遍的录音（或者原声）
       const r = s.review
       if (r?.stage === 'original') adapter?.pause()
@@ -918,6 +1268,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     recordStop() {
+      /**
+       * 自动跟读录着的时候按「结束录音」：先把这一句交给用户（不再续播），再停麦存盘。
+       * 结果和手动录音一样——停在这一句、显示「已录下」，按 Space 继续、按回车重录。
+       */
+      if (get().rec.auto) takeover()
       finishRecording()
     },
 
@@ -963,6 +1318,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         notice: null,
         micError: null,
       })
+      // 换视频了：上一句的判定不能留着（也顺便在第一次打开视频时把引擎建起来）
+      syncAuto()
 
       adapter = createAdapter({
         container,
@@ -990,6 +1347,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     play() {
       set({ pausedForShadow: false })
       reconcileReview()
+      syncAuto()
       adapter?.play()
     },
 
@@ -1029,6 +1387,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         notice: null,
       })
       reconcileReview()
+      syncAuto()
     },
 
     /**
@@ -1058,6 +1417,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         micError: null,
       })
       reconcileReview()
+      syncAuto()
       // 我们自己挪的位置，不是用户拖的进度（否则会被当成一次跳转，当前句被换掉）
       markSelfSeek(ms)
       adapter.seekTo(ms)
@@ -1112,6 +1472,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           micError: null,
         })
         reconcileReview()
+        syncAuto()
         /**
          * ⚠️ **视频已经播完时不要再调 play()。**
          *
@@ -1161,6 +1522,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       adapter = null
       // 回听也得停掉，否则页面卸载之后那条录音还在响
       stopReview()
+      // 自动跟读的麦克风同理：回首屏就拆掉，下次打开视频时再建
+      dropEngine()
+      set({ vadStatus: get().vadStatus === 'unavailable' ? 'unavailable' : 'off' })
       useRecordingStore.getState().reset()
       set({
         videoId: null,

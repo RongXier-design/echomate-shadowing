@@ -6,6 +6,7 @@ import { sanitizePlayOptions } from '@shared/play-options'
 import { sanitizeRecordConfig } from '@shared/record-config'
 import { sanitizeStudyGoalMs } from '@shared/study-config'
 import { sanitizeShadowConfig } from '@shared/shadow-config'
+import { sanitizeVadConfig } from '@shared/vad-config'
 import type {
   LlmSettings,
   MaskConfig,
@@ -15,6 +16,7 @@ import type {
   ShadowConfig,
   ShadowSettings,
   ShadowSettingsPatch,
+  ShadowVadConfig,
 } from '@shared/types'
 import { isProviderKind } from './llm/config'
 import type { Db } from './db'
@@ -44,6 +46,11 @@ const KEYS = {
   // v2.2 达成目标时响不响一声。**默认关**：没存过 = 关，只有用户在设置页打开过才是 '1'
   studyBeep: 'study.timer.beep',
   recordMaxBytes: 'shadow.record.maxBytes',
+  // 自动跟读（v2.3 加回来）。键名和 v2.1 一字不差：用过 v2.1 的库里存着的设置原样接上
+  vadEnabled: 'shadow.vad.enabled',
+  vadSilenceMs: 'shadow.vad.silenceMs',
+  vadSpeechTimeoutMs: 'shadow.vad.speechTimeoutMs',
+  vadSensitivity: 'shadow.vad.sensitivity',
   // 播放选项（跟读控制的「播放选项」浮层）。开关存 '1' / '0'，速度存数字
   playLoop: 'shadow.play.loop',
   playPauseAtEnd: 'shadow.play.pauseAtEnd',
@@ -299,9 +306,37 @@ export function writePlayOptions(db: Db, patch: Partial<PlayOptions>): PlayOptio
 }
 
 /** `shadow:getConfig` 的完整视图：断句 + 遮盖 + 录音 + 播放选项 */
+/**
+ * 自动跟读的四个参数（v2.3）。读的时候清洗：库里可能是 v2.1 滑块留下的、不在步长上的值，
+ * 或者手改过的脏值——都钳到范围里再交出去。
+ */
+export function readVadConfig(db: Db): ShadowVadConfig {
+  return sanitizeVadConfig({
+    enabled: get(db, KEYS.vadEnabled),
+    silenceMs: get(db, KEYS.vadSilenceMs),
+    speechTimeoutMs: get(db, KEYS.vadSpeechTimeoutMs),
+    sensitivity: get(db, KEYS.vadSensitivity),
+  })
+}
+
+/**
+ * 只写补丁里出现的字段（和整份 `writeShadowSettings` 同一条约束）：
+ * 拨一下开关不该连带把三个微调的默认值写进库，那样就分不出"从没碰过"和"手动调回了默认值"。
+ */
+export function writeVadConfig(db: Db, patch: Partial<ShadowVadConfig>): ShadowVadConfig {
+  const clean = sanitizeVadConfig({ ...readVadConfig(db), ...patch })
+  // 开关存 '1' / '0'（和播放选项一样），出问题时 SELECT 出来一眼能看懂
+  if (patch.enabled !== undefined) set(db, KEYS.vadEnabled, clean.enabled ? '1' : '0')
+  if (patch.silenceMs !== undefined) set(db, KEYS.vadSilenceMs, String(clean.silenceMs))
+  if (patch.speechTimeoutMs !== undefined) set(db, KEYS.vadSpeechTimeoutMs, String(clean.speechTimeoutMs))
+  if (patch.sensitivity !== undefined) set(db, KEYS.vadSensitivity, String(clean.sensitivity))
+  return clean
+}
+
 export function readShadowSettings(db: Db): ShadowSettings {
   return {
     ...readShadowConfig(db),
+    vad: readVadConfig(db),
     mask: readMaskConfig(db),
     record: readRecordConfig(db),
     play: readPlayOptions(db),
@@ -318,6 +353,7 @@ export function readShadowSettings(db: Db): ShadowSettings {
 export function writeShadowSettings(db: Db, patch: ShadowSettingsPatch): ShadowSettings {
   const tx = db.transaction(() => {
     if (patch.pauseMs !== undefined) writeShadowConfig(db, { pauseMs: patch.pauseMs })
+    if (patch.vad !== undefined) writeVadConfig(db, patch.vad)
     if (patch.mask !== undefined) writeMaskConfig(db, patch.mask)
     if (patch.record !== undefined) writeRecordConfig(db, patch.record)
     if (patch.play !== undefined) writePlayOptions(db, patch.play)

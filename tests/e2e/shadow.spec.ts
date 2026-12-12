@@ -23,7 +23,8 @@ import {
  *
  * ## 和 v2.1 的区别
  *
- * 没有「跟读模式」开关了：**字幕就绪后就是逐句暂停**。「自动跟读」整个删掉。
+ * 没有「跟读模式」开关了：**字幕就绪后就是逐句暂停**。「自动跟读」v2.2 删掉过，
+ * v2.3 作为默认关的可选开关加回来（tests/e2e/auto-shadow.spec.ts），这一组都在它关着时验。
  * 跟读控制在视频正下方，每个按钮上标着自己的快捷键。应用自己**不画**播放键和进度条：
  * 播放和进度用视频上的 YouTube 原生控件，用户在那边拖进度、点播放 / 暂停时
  * 跟读要接得上（最后一组）。
@@ -118,7 +119,7 @@ test.describe('还没开始播时的封面', () => {
 })
 
 test.describe('字幕就绪就是跟读', () => {
-  test('没有「跟读模式」和「自动跟读」开关，跟读控制直接在视频下面', async ({ window }) => {
+  test('没有「跟读模式」开关；「自动跟读」默认关着；跟读控制直接在视频下面', async ({ window }) => {
     await open(window)
 
     await expect(window.getByTestId('shadow-toggle')).toHaveCount(0)
@@ -127,7 +128,9 @@ test.describe('字幕就绪就是跟读', () => {
     await openPlayOptions(window)
     await expect(window.getByTestId('opt-pause')).toHaveAttribute('aria-checked', 'true')
     await closePlayOptions(window)
-    await expect(window.getByTestId('play-page')).not.toContainText('自动跟读')
+    // 自动跟读 v2.3 加回来了，但默认关着：停在句末也是等用户自己按 Space（详见 auto-shadow.spec.ts）
+    await expect(window.getByTestId('auto-shadow-row')).toHaveAttribute('data-on', 'false')
+    await expect(window.getByTestId('auto-shadow-switch')).toHaveAttribute('aria-checked', 'false')
 
     await expect(bar(window)).toBeVisible()
     await expect(bar(window)).toHaveAttribute('data-index', '0')

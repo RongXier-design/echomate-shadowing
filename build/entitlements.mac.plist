@@ -27,7 +27,8 @@
   ## 前三条是什么
 
   照抄 electron-builder 的默认模板，一个都不能少：
-    · allow-jit / allow-unsigned-executable-memory —— V8 要可执行内存
+    · allow-jit / allow-unsigned-executable-memory —— V8 和 wasm 要可执行内存
+      （自动跟读的 onnxruntime-web 编译 wasm 走的就是这条）
     · disable-library-validation —— 加载 better-sqlite3 那个没被同一证书签过的
       .node 需要它（electron-builder#3940）
 -->
@@ -39,7 +40,7 @@
     <true/>
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
-    <!-- 跟读录音：麦克风。配套 Info.plist 的 NSMicrophoneUsageDescription -->
+    <!-- 跟读录音 + 自动跟读：麦克风。配套 Info.plist 的 NSMicrophoneUsageDescription -->
     <key>com.apple.security.device.audio-input</key>
     <true/>
   </dict>

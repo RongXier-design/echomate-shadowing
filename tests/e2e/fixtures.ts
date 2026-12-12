@@ -110,6 +110,12 @@ interface Options {
    */
   fakePlayer: boolean
   /**
+   * 自动跟读用假的语音检测（默认）：测试从页面上的 `window.__vad` 直接发"开口 / 说完"，
+   * 不加载模型（见 src/vad/engine.ts 的 createFakeVad）。
+   * 设成 false 走真实的模型和 wasm——只用来验"真的加载得起来"（CSP、资源路径）。
+   */
+  fakeVad: boolean
+  /**
    * 字幕来源：给一个 json3 文件路径用替身，'none' 模拟无字幕，
    * null 表示走真实 yt-dlp（只有 @live 测试该这么用）。
    */
@@ -428,6 +434,7 @@ export const test = base.extend<
   onboarded: [true, { option: true }],
   selfCheck: [true, { option: true }],
   fakePlayer: [true, { option: true }],
+  fakeVad: [true, { option: true }],
   fixtureCaptions: [CAPTIONS_FIXTURE, { option: true }],
   fakeLlm: ['ok', { option: true }],
   fakeStreamMs: [null, { option: true }],
@@ -469,6 +476,7 @@ export const test = base.extend<
     {
       onboarded,
       fakePlayer,
+      fakeVad,
       fixtureCaptions,
       fakeLlm,
       fakeStreamMs,
@@ -505,6 +513,7 @@ export const test = base.extend<
       ),
       SHADOW_USER_DATA: userData,
       SHADOW_FAKE_PLAYER: fakePlayer ? '1' : '0',
+      SHADOW_FAKE_VAD: fakeVad ? '1' : '0',
       SHADOW_PUNCTUATE: punctuate ? '1' : '0',
       NODE_ENV: 'test',
     }

@@ -1,3 +1,4 @@
+import { copyFileSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import { build as viteBuild, type Plugin, type Rollup } from 'vite'
@@ -37,6 +38,37 @@ function sandboxedPreload(name: string, entry: string): Plugin {
   }
 }
 
+/**
+ * 自动跟读（语音检测）运行时要的两个文件，每次 dev / build 开始时从 node_modules 拷到 `src/public/vad/`。
+ *
+ * | 文件 | 谁去加载 |
+ * |---|---|
+ * | `silero_vad_v5.onnx`（模型） | vad-web 用 `fetch()` 取 |
+ * | `vad.worklet.bundle.min.js`（AudioWorklet） | `audioWorklet.addModule()` 取 |
+ *
+ * 都是浏览器层面的普通请求，必须是**本地同源**的：打包后的页面有严格的 CSP、不许外部来源，
+ * 离线时也拉不到 CDN。放在 `public/` 下，dev server 照常伺服，构建时原样拷进 `out/renderer/`，
+ * 两种模式都是 `/vad/...` 这一个路径。
+ *
+ * onnxruntime-web 的 `.mjs` / `.wasm` **不在这里**，由 Vite 的 `?url` 接管（见 src/vad/engine.ts 顶上）。
+ *
+ * v2.1 是手动跑 `npm run vad:assets` 拷的，忘了跑就"自动跟读打不开"、还不报错。
+ * 挂在构建上就不会忘。拷出来的文件不入库（.gitignore），wasm 那边也不入库。
+ */
+function vadAssets(): Plugin {
+  const dist = resolve(__dirname, 'node_modules/@ricky0123/vad-web/dist')
+  const dest = resolve(__dirname, 'src/public/vad')
+  return {
+    name: 'echomate:vad-assets',
+    buildStart() {
+      mkdirSync(dest, { recursive: true })
+      for (const name of ['silero_vad_v5.onnx', 'vad.worklet.bundle.min.js']) {
+        copyFileSync(resolve(dist, name), resolve(dest, name))
+      }
+    },
+  }
+}
+
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
@@ -58,7 +90,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src'),
-    plugins: [react()],
+    plugins: [react(), vadAssets()],
     resolve: {
       alias: { '@shared': resolve(__dirname, 'shared') },
     },

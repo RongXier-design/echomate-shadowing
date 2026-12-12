@@ -681,7 +681,11 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  /*
+    v2.3 从 12 收到 8、上边距从 16 收到 12：加了自动跟读那一行之后，整页还要在 13 寸屏
+    （1440×900 扣掉菜单栏和程序坞，窗口约 800 高）里一屏放下（见 electron/main/index.ts 的 minHeight）。
+  */
+  gap: 8px;
   /*
     给「播放选项」浮层留地方：入口在第一行，浮层从它下面隔 8px 弹出（约 173 高），
     底边离左栏下缘留 8px。入口底边离这块顶边约 43，左栏下边距 40，
@@ -692,7 +696,7 @@
   */
   min-height: 194px;
   box-sizing: border-box;
-  padding: 16px 0 0;
+  padding: 12px 0 0;
   border-top: 2px solid var(--text);
 }
 
@@ -810,6 +814,11 @@
   gap: 8px;
 }
 
+/* 跟读那一排比全应用的按钮（40）矮一点：每句都按，但一屏要放下（v2.3） */
+.ep-shadow-actions .ep-btn {
+  height: 36px;
+}
+
 .ep-btn.ep-shadow-continue {
   flex: 1 1 140px;
 }
@@ -823,8 +832,20 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding-top: 12px;
+  padding-top: 8px;
   border-top: 1px solid var(--line);
+}
+
+/* 回听那两个按钮小一号（v2.3：放到最下面之后，它是这一块里最次要的一排） */
+.ep-shadow-review .ep-btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.ep-shadow-review .ep-kbd {
+  font-size: 11px;
+  line-height: 14px;
 }
 
 .ep-shadow-review-label {
@@ -864,6 +885,98 @@
   margin: 0;
   color: var(--ep-text-2);
   font-size: 13px;
+}
+
+/*
+  自动跟读那一行（v2.3）：一个开关 + 三个「− 数值 +」。每一格都是和按钮同一种框
+  （白底、墨色 1px 细边、3px 圆角），只是矮一档（32）、字小一档，不和上面那排抢。
+  关着的时候三个微调变灰、按不动，但**照样占着位置**：一开一关整块不长不缩。
+*/
+.ep-shadow-auto {
+  display: flex;
+  flex-wrap: wrap;
+  /* 比上面那排的 8 窄一点：最窄的窗口（左栏 608）里四格要排在一行（四格本身约 590） */
+  gap: 6px;
+}
+
+.ep-auto-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  background: var(--surface);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ep-auto-toggle {
+  gap: 6px;
+  padding-right: 6px;
+}
+
+.ep-auto-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 三个微调分掉剩下的宽度：窗口宽的时候一排撑满，和上面那排按钮左右对齐 */
+.ep-auto-knob {
+  flex: 1 1 auto;
+}
+
+.ep-auto-knob[aria-disabled='true'] {
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.ep-auto-label {
+  margin-right: auto;
+  padding-right: 0;
+  color: var(--ep-text-2);
+}
+
+.ep-auto-knob[aria-disabled='true'] .ep-auto-label {
+  color: inherit;
+}
+
+.ep-auto-step {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ep-auto-step:hover:not(:disabled) {
+  background: var(--surface-sunken);
+}
+
+.ep-auto-step:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.ep-auto-step:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.ep-auto-value {
+  min-width: 34px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 /*
@@ -1134,6 +1247,52 @@
 }
 
 .ep-replay:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/*
+  句尾的小喇叭：这一句有自己的录音（v2.3，照 v2.1 的「全文里逐句回听」）。
+  和重播按钮同样大小、同一位置的左边；**一直看得见**（不像重播要悬停）——
+  它同时是"这一句录过了"的记号，扫一眼就知道哪几句读过。正在播时墨色、底下一条线。
+*/
+.ep-listen {
+  flex: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-top: 2px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.ep-listen:hover {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.ep-listen[data-playing] {
+  color: var(--text);
+}
+
+.ep-listen[data-playing]::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 1px;
+  height: 2px;
+  background: var(--text);
+}
+
+.ep-listen:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }

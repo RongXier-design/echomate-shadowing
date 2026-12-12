@@ -434,8 +434,11 @@ test.describe('设置是盖在当前页面上的浮层', () => {
     expect(border).toBe('2px solid rgb(18, 18, 18)')
   })
 
-  /** v2.2 取消了自动跟读；录音改成跟读时手动开始和结束，不再有全局开关 */
-  test('没有「自动跟读」那一组，也没有录音开关', async ({ window }) => {
+  /**
+   * v2.2 取消了录音开关：录音改成跟读时手动开始和结束。
+   * 自动跟读 v2.3 加回来了，但放在跟读控制里（tests/e2e/auto-shadow.spec.ts），设置里仍然没有那一组。
+   */
+  test('设置里没有「自动跟读」那一组，也没有录音开关', async ({ window }) => {
     await window.getByTestId('settings-open').click()
     const page = panel(window)
     await expect(page).toBeVisible()

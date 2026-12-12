@@ -8,6 +8,8 @@ EchoMate 本身以 [MIT 许可证](LICENSE) 发布。它用到了下面这些第
 
 同一天界面里的图标统一换成 Lucide（第 1.5 节），ISC 许可证原文重新加了回来（第 4.4 节）。
 
+2026-12-11 按 v2.3 的依赖更新：「自动跟读」作为可选开关加回来，`@ricky0123/vad-web`、Silero VAD 模型、onnxruntime-web（现在是 1.31.1，v2.1 时是 1.30.0）和它们带进来的依赖重新随安装包分发，已加回第 1.2 节，模型和运行时见第 1.6、1.7 节；BSD 3-Clause、Apache 2.0 的许可证原文加回第 4.5、4.6 节。
+
 分四类：
 
 1. **随安装包分发的**：打进 `.app` 里、发给用户的组件；
@@ -27,22 +29,39 @@ EchoMate 本身以 [MIT 许可证](LICENSE) 发布。它用到了下面这些第
 - Electron 内含 Chromium、Node.js、V8、FFmpeg 等大量组件，它们的许可证汇总在 Electron 官方发布包根目录的 **`LICENSES.chromium.html`** 里（对应版本的 `electron-v44.3.0-darwin-arm64.zip`，在 <https://github.com/electron/electron/releases> 下载；装好 `electron` npm 包后也在 `node_modules/electron/dist/LICENSES.chromium.html`）。
 - ⚠️ 说明：EchoMate 2.1.0 的 `.app` 里**没有**附带 Electron 的 `LICENSE` 和 `LICENSES.chromium.html`（打包工具在 macOS 上默认不带）。计划在下一次打包时把这两个文件放进 `.app`；在那之前，以本文件和上面的出处为准。
 
-### 1.2 npm 生产依赖（15 个）
+### 1.2 npm 生产依赖（32 个）
 
 `npm ls --omit=dev --all` 列出的生产依赖树。其中打进主进程的依赖在 `app.asar` 里，渲染进程用到的依赖由构建工具打包进 `out/renderer`。
-MIT / Unlicense 的许可证原文见第 4 节。
+MIT / ISC / BSD-3-Clause / Apache-2.0 / Unlicense 的许可证原文见第 4 节。
 
 | 包 | 版本 | 许可证 | 版权声明 | 来源 |
 |---|---|---|---|---|
 | `@anthropic-ai/sdk` | 0.125.0 | MIT | Copyright 2023 Anthropic, PBC. | https://github.com/anthropics/anthropic-sdk-typescript |
 | `@babel/runtime` | 7.29.7 | MIT | Copyright (c) 2014-present Sebastian McKenzie and other contributors | https://github.com/babel/babel |
+| `@protobufjs/aspromise` | 1.1.2 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz  All rights reserved. | https://github.com/dcodeIO/protobuf.js |
+| `@protobufjs/base64` | 1.1.2 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz  All rights reserved. | https://github.com/dcodeIO/protobuf.js |
+| `@protobufjs/codegen` | 2.0.5 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz  All rights reserved. | https://github.com/dcodeIO/protobuf.js |
+| `@protobufjs/eventemitter` | 1.1.1 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz  All rights reserved. | https://github.com/dcodeIO/protobuf.js |
+| `@protobufjs/fetch` | 1.1.1 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz  All rights reserved. | https://github.com/dcodeIO/protobuf.js |
+| `@protobufjs/float` | 1.0.2 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz  All rights reserved. | https://github.com/dcodeIO/protobuf.js |
+| `@protobufjs/path` | 1.1.2 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz  All rights reserved. | https://github.com/dcodeIO/protobuf.js |
+| `@protobufjs/pool` | 1.1.0 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz  All rights reserved. | https://github.com/dcodeIO/protobuf.js |
+| `@protobufjs/utf8` | 1.1.2 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz  All rights reserved. | https://github.com/protobufjs/protobuf.js |
+| `@ricky0123/vad-web` | 0.0.31 | ISC | ricky0123（npm 包里没有 LICENSE 文件和版权行，按 package.json 的 license 字段） | https://github.com/ricky0123/vad |
 | `@stablelib/base64` | 1.0.1 | MIT | Copyright (C) 2016 Dmitry Chestnykh | https://github.com/StableLib/stablelib |
 | `@types/react` | 19.3.0 | MIT | Copyright (c) Microsoft Corporation.（仅类型声明，运行时不含它的代码） | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | `better-sqlite3` | 13.0.3 | MIT | Copyright (c) 2017 Joshua Wise | https://github.com/WiseLibs/better-sqlite3 |
 | `csstype` | 3.2.3 | MIT | Copyright (c) 2017-2018 Fredrik Nicol（仅类型声明，运行时不含它的代码） | https://github.com/frenic/csstype |
 | `fast-sha256` | 1.3.0 | Unlicense | Dmitry Chestnykh（Unlicense：作者放弃版权，进入公有领域） | https://github.com/dchest/fast-sha256-js |
+| `flatbuffers` | 25.9.23 | Apache-2.0 | The FlatBuffers project（Google）（npm 包里只有 Apache-2.0 原文，没有单独的版权行） | https://github.com/google/flatbuffers |
+| `guid-typescript` | 1.0.9 | ISC | nicolas（npm 包里没有 LICENSE 文件，按 package.json） | https://github.com/NicolasDeveloper/guid-typescript |
 | `json-schema-to-ts` | 3.1.1 | MIT | Copyright (c) 2020 Thomas Aribart | https://github.com/ThomasAribart/json-schema-to-ts |
+| `long` | 5.3.2 | Apache-2.0 | Copyright 2009 The Closure Library Authors；Copyright 2020 Daniel Wirtz / The long.js Authors | https://github.com/dcodeIO/long.js |
 | `node-addon-api` | 8.9.2 | MIT | Copyright (c) 2017 Node.js API collaborators | https://github.com/nodejs/node-addon-api |
+| `onnxruntime-common` | 1.31.1 | MIT | Copyright (c) Microsoft Corporation（见源码文件头；npm 包里没有 LICENSE 文件） | https://github.com/Microsoft/onnxruntime |
+| `onnxruntime-web` | 1.31.1 | MIT | Copyright (c) Microsoft Corporation（见源码文件头；npm 包里没有 LICENSE 文件） | https://github.com/Microsoft/onnxruntime |
+| `platform` | 1.3.6 | MIT | Copyright 2014-2020 Benjamin Tan；Copyright 2011-2013 John-David Dalton | https://github.com/bestiejs/platform.js |
+| `protobufjs` | 7.6.6 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz  All rights reserved. | https://github.com/protobufjs/protobuf.js |
 | `react` | 19.3.0 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates. | https://github.com/react/react |
 | `react-dom` | 19.3.0 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates. | https://github.com/react/react |
 | `scheduler` | 0.28.0 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates. | https://github.com/react/react |
@@ -50,6 +69,7 @@ MIT / Unlicense 的许可证原文见第 4 节。
 | `ts-algebra` | 2.0.0 | MIT | Copyright (c) 2020 Thomas Aribart | https://github.com/ThomasAribart/ts-algebra |
 | `zustand` | 5.0.15 | MIT | Copyright (c) 2019 Paul Henschel | https://github.com/pmndrs/zustand |
 
+- **Apache-2.0 的两个包**（`flatbuffers`、`long`）：许可证原文附在第 4.6 节。这两个 npm 包里**都没有 NOTICE 文件**，所以没有需要额外转载的 NOTICE 内容。
 - `better-sqlite3` 内含 **SQLite**，SQLite 属于公有领域（public domain），<https://sqlite.org/copyright.html>。
 
 ### 1.3 ECDICT（离线英汉词典，`resources/dict/dict.db`）
@@ -72,6 +92,18 @@ MIT / Unlicense 的许可证原文见第 4 节。
 - 许可证：ISC，`Copyright (c) 2026 Lucide Icons and Contributors`（原文见第 4.4 节）。
 - 其中 `check`、`x`、`minus` 源自 Feather（<https://github.com/feathericons/feather>），MIT，`Copyright (c) 2013-present Cole Bemis`（MIT 原文见第 4.1 节）。
 - 播放三角（`play-solid`）是作者自己画的，不属于 Lucide。
+
+### 1.6 Silero VAD（语音检测模型，`silero_vad_v5.onnx`）
+
+- 来源：<https://github.com/snakers4/silero-vad>（模型文件随 `@ricky0123/vad-web` 一起发布，构建时拷进应用）。
+- 许可证：MIT，Copyright (c) 2020-present Silero Team（MIT 原文见第 4.1 节）。
+- 用途：自动跟读时在本机判断你是否读完，音频不离开你的电脑。
+
+### 1.7 onnxruntime-web（在应用里运行上面的模型）
+
+- 来源：<https://github.com/microsoft/onnxruntime>；应用里带的是它的 WebAssembly 运行时（`ort-wasm-simd-threaded.*`）。
+- 许可证：MIT，Copyright (c) Microsoft Corporation（MIT 原文见第 4.1 节）。
+- onnxruntime 自身引用的第三方组件，见上游的 `ThirdPartyNotices.txt`：<https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt>。
 
 ---
 
@@ -104,7 +136,7 @@ MIT / Unlicense 的许可证原文见第 4 节。
 
 ### 4.1 MIT License
 
-适用于第 1.2 节里标 MIT 的包，以及 ECDICT。各自的版权行见上文（「Copyright (c) <年份> <版权人>」）。
+适用于第 1.2 节里标 MIT 的包，以及 ECDICT、Silero VAD、onnxruntime-web。各自的版权行见上文（「Copyright (c) <年份> <版权人>」）。
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -183,7 +215,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 4.4 ISC License（Lucide）
+### 4.4 ISC License（Lucide、`@ricky0123/vad-web`、`guid-typescript`）
+
+下面是 Lucide 的原文；`@ricky0123/vad-web` 和 `guid-typescript` 的 npm 包里没有 LICENSE 文件，按 package.json 的 license 字段适用同一份 ISC 条款（版权人见第 1.2 节）。
 
 ```text
 ISC License
@@ -201,4 +235,259 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+### 4.5 BSD 3-Clause License（protobuf.js）
+
+适用于 `protobufjs` 及 `@protobufjs/*`。以下是 `protobufjs` 包里的 LICENSE 原文：
+
+```text
+This license applies to all parts of protobuf.js except those files
+either explicitly including or referencing a different license or
+located in a directory containing a different LICENSE file.
+
+---
+
+Copyright (c) 2016, Daniel Wirtz  All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+* Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in the
+  documentation and/or other materials provided with the distribution.
+* Neither the name of its author, nor the names of its contributors
+  may be used to endorse or promote products derived from this software
+  without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---
+
+Code generated by the command line utilities is owned by the owner
+of the input file used when generating it. This code is not
+standalone and requires a support library to be linked with it. This
+support library is itself covered by the above license.
+```
+
+### 4.6 Apache License 2.0（flatbuffers、long）
+
+`flatbuffers` 和 `long` 两个包里的 LICENSE 逐字相同，原文如下。两个包都没有 NOTICE 文件。
+
+```text
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
 ```

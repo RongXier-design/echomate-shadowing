@@ -264,8 +264,11 @@ test.describe('最小窗口', () => {
     await expectFramed(window, main)
   })
 
-  /** 最小窗口下的几何：两栏不折行、不横向滚动；视频满宽、16:9；跟读控制整块在可视区里，左栏不出滚动条 */
-  async function expectFitsAtMinimum(page: Page, label: string) {
+  /**
+   * 最小窗口下的几何：两栏不折行、不横向滚动；视频 16:9；跟读控制整块在可视区里，左栏不出滚动条。
+   * `fullWidth`：视频还得满宽（常见状态都该做到）；偶尔才有的出错说明出现时，视频可以按高度让出宽度。
+   */
+  async function expectFitsAtMinimum(page: Page, label: string, fullWidth = true) {
     const main = await box(page, 'play-main')
     const col = await box(page, 'transcript-col')
     expect(col.x, `${label}：字幕栏被挤到了下面`).toBeGreaterThan(main.x + main.width - 1)
@@ -286,7 +289,11 @@ test.describe('最小窗口', () => {
     // 视频是 16:9，而且没有为了让高度缩窄：撑满左栏的内容宽度
     const stage = await box(page, 'player-stage')
     expect(Math.abs(stage.width / stage.height - 16 / 9), `${label}：视频不是 16:9`).toBeLessThan(0.01)
-    expect(Math.round(stage.width), `${label}：最小窗口下视频没有满宽`).toBe(Math.round(main.width - 48 - 32))
+    if (fullWidth) {
+      expect(Math.round(stage.width), `${label}：最小窗口下视频没有满宽`).toBe(Math.round(main.width - 48 - 32))
+    } else {
+      await expectFramed(page, main)
+    }
 
     const controls = await box(page, 'shadow-bar')
     const vh = await page.evaluate(() => globalThis.innerHeight)
@@ -294,11 +301,12 @@ test.describe('最小窗口', () => {
   }
 
   /**
-   * 最小窗口是按"最窄时视频满宽 16:9 + 跟读控制最高的状态 + 一条出错说明"量出来的
-   * （见 electron/main/index.ts 的 minHeight）。这里把最高的那个状态真的走出来：
-   * 录下一句（多出回听那一行），再在同一句上开麦失败（多出一条说明）。
+   * 最小窗口是按"最窄时视频满宽 16:9 + 跟读控制最高的常见状态"量出来的
+   * （见 electron/main/index.ts 的 minHeight，v2.3 为 13 寸屏降到 760）。这里把它真的走出来：
+   * 录下一句（多出回听那一行，自动跟读那一行一直在）——视频仍满宽；
+   * 再在同一句上开麦失败（多出一条说明）——视频让出宽度、仍 16:9，跟读控制一行都不被挤出去。
    */
-  test('在它允许的最小处：视频满宽、16:9；录下 + 一条出错说明时跟读控制也整块看得见', { tag: '@smoke' }, async ({
+  test('在它允许的最小处：录下时视频满宽、16:9；再多一条出错说明时跟读控制也整块看得见', { tag: '@smoke' }, async ({
     window,
     app,
   }) => {
@@ -320,14 +328,20 @@ test.describe('最小窗口', () => {
     await expect(window.getByTestId('record-live')).toBeVisible()
     await window.waitForTimeout(800)
     await window.getByTestId('record-toggle').click()
-    await expect(window.getByTestId('record-review-row')).toBeVisible()
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'true')
+    await expectFitsAtMinimum(window, '录下')
+    // 自动跟读那一行（开关 + 三个微调）在最窄处也排在一行里
+    const autoTops = await window
+      .locator('.ep-shadow-auto > *')
+      .evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))])
+    expect(autoTops, '自动跟读那一行折成了两行').toHaveLength(1)
 
     await installFakeMic(window, 'denied')
     await window.getByTestId('record-toggle').click()
     await expect(window.getByTestId('mic-error')).toBeVisible()
-    await expect(window.getByTestId('record-review-row')).toBeVisible()
-    await expectFitsAtMinimum(window, '录下 + 出错说明')
-    for (const id of ['shadow-state', 'record-toggle', 'record-review-row', 'shadow-hint', 'mic-error']) {
+    await expect(window.getByTestId('record-review-row')).toHaveAttribute('data-enabled', 'true')
+    await expectFitsAtMinimum(window, '录下 + 出错说明', false)
+    for (const id of ['shadow-state', 'record-toggle', 'auto-shadow-row', 'record-review-row', 'shadow-hint', 'mic-error']) {
       await expect(window.getByTestId(id), `${id} 不在可视区里`).toBeInViewport({ ratio: 1 })
     }
   })
