@@ -449,6 +449,11 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
   /**
    * 某一段文字在屏幕上的矩形（取它的第一行）。
    * 给了 `sentence` 就只在那一句里找——同一个词（from）别的句子里也有。
+   *
+   * **先把这一句滚到字幕栏中间再量**：拿到的坐标是要拿真鼠标去点的，词在字幕栏可视区外面的话，
+   * 点下去落在别的东西上（v2.2 字幕栏底下多了一段说明之后，最后一句的 else's 就有半截被挡住，
+   * 「带撇号的词」那条因此一直红着）。量完再确认这个点确实露在可视区里，不在的话当场说清楚，
+   * 而不是等 10 秒报一句"找不到卡片"。
    */
   async function wordRect(page: import('@playwright/test').Page, word: string, sentence?: string) {
     return page.evaluate(
@@ -457,16 +462,24 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
         const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
         let node: Node | null
         while ((node = walker.nextNode())) {
-          if (!node.parentElement?.closest('[data-testid="sentence-text"]')) continue
+          const line = node.parentElement?.closest('[data-testid="sentence-text"]')
+          if (!line) continue
           const text = node.textContent ?? ''
           if (within && !text.includes(within)) continue
           const idx = text.indexOf(w)
           if (idx < 0) continue
+          // 瞬间滚过去（不要平滑滚动：量的时候它还在半路上）
+          line.scrollIntoView({ block: 'center', behavior: 'instant' })
           const range = document.createRange()
           range.setStart(node, idx)
           range.setEnd(node, idx + w.length)
           const r = range.getClientRects()[0]
-          return { left: r.left, right: r.right, y: r.top + r.height / 2 }
+          const y = r.top + r.height / 2
+          const view = body.getBoundingClientRect()
+          if (y < view.top || y > view.bottom) {
+            throw new Error(`${w} 不在字幕栏的可视区里（y=${y}，可视区 ${view.top}–${view.bottom}），点不到`)
+          }
+          return { left: r.left, right: r.right, y }
         }
         throw new Error(`找不到 ${w}`)
       },
