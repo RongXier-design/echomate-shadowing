@@ -426,16 +426,19 @@ describe('今天累计 = 库里已确认 + 本地还没写出去的', () => {
  * 替用户调一次 `start()`，走的还是这里的同一个入口；自动**停**是没有的。
  * E2E 里另有一条正面钉住"切页、视频暂停时数字仍在走"。
  */
-describe('不按状态自动停', () => {
-  it('store 的动作就只有这几个，没有页面 / 播放 / 焦点的入口', () => {
+describe('不按页面 / 播放状态自动停', () => {
+  it('store 的动作就只有这几个，没有页面 / 播放的入口', () => {
     const state = createStudyStore(harness().deps).getState()
     const actions = Object.entries(state)
       .filter(([, v]) => typeof v === 'function')
       .map(([k]) => k)
       .sort()
 
-    // suspend / resume / quit 是 §5.2 的兜底（防记错时间），**不是自动开停**
+    // suspend / resume / quit 是 §5.2 的兜底（防记错时间）；
+    // leave / back 是 v2.3 的「切走就停」——人不在 EchoMate 里，主进程推过来
     expect(actions).toEqual([
+      'back',
+      'leave',
       'load',
       'pause',
       'quit',
@@ -810,5 +813,120 @@ describe('退出前补写', () => {
 
     expect(h.stored['2026-10-12']).toBe(2_000)
     expect(h.stored['2026-10-13']).toBe(2_000)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 切走就停（v2.3，2026-12-12 定）：EchoMate 不是当前在用的应用时表停，切回来接着走
+// ---------------------------------------------------------------------------
+
+describe('切走就停、切回来接着走', () => {
+  it('切走：表停下、已走的那段当场写库；界面仍算「计时中」；切走期间一秒不记', async () => {
+    const h = harness()
+    const store = createStudyStore(h.deps)
+    await store.getState().start()
+    h.advance(5_000)
+    await store.getState().leave()
+
+    expect(store.getState().timer.running).toBe(false)
+    expect(store.getState().on).toBe(true)
+    expect(store.getState().away).toBe(true)
+    expect(h.stored[DAY]).toBe(5_000)
+
+    h.advance(10 * 60_000)
+    await store.getState().tick()
+    expect(store.getState().todayMs).toBe(5_000)
+  })
+
+  it('切回来：从回来那一刻接着走', async () => {
+    const h = harness()
+    const store = createStudyStore(h.deps)
+    await store.getState().start()
+    h.advance(5_000)
+    await store.getState().leave()
+    h.advance(60_000)
+    await store.getState().back()
+
+    expect(store.getState().timer.running).toBe(true)
+    expect(store.getState().away).toBe(false)
+    h.advance(3_000)
+    await store.getState().tick()
+    expect(store.getState().todayMs).toBe(8_000)
+  })
+
+  it('点了「暂停」再切走、切回来：仍然暂停，不自己走', async () => {
+    const h = harness()
+    const store = createStudyStore(h.deps)
+    await store.getState().start()
+    h.advance(2_000)
+    await store.getState().pause()
+    await store.getState().leave()
+    await store.getState().back()
+
+    expect(store.getState().timer.running).toBe(false)
+    expect(store.getState().on).toBe(false)
+  })
+
+  it('切走期间点「暂停」（比如从程序坞的菜单）：回来也不走', async () => {
+    const h = harness()
+    const store = createStudyStore(h.deps)
+    await store.getState().start()
+    await store.getState().leave()
+    await store.getState().pause()
+    expect(store.getState().on).toBe(false)
+    await store.getState().back()
+    expect(store.getState().timer.running).toBe(false)
+  })
+
+  it('切走期间视频开始播（自动开表）：先记下，回来才开始算', async () => {
+    const h = harness()
+    const store = createStudyStore(h.deps)
+    await store.getState().leave()
+    await store.getState().start()
+    expect(store.getState().on).toBe(true)
+    expect(store.getState().timer.running).toBe(false)
+
+    h.advance(30_000)
+    await store.getState().back()
+    h.advance(2_000)
+    await store.getState().tick()
+    expect(store.getState().todayMs).toBe(2_000)
+  })
+
+  it('本来就没开表：切走切回来都不开', async () => {
+    const h = harness()
+    const store = createStudyStore(h.deps)
+    await store.getState().leave()
+    await store.getState().back()
+    expect(store.getState().timer.running).toBe(false)
+    expect(store.getState().on).toBe(false)
+  })
+
+  it('重复的切走 / 切回来消息不重复记账', async () => {
+    const h = harness()
+    const store = createStudyStore(h.deps)
+    await store.getState().start()
+    h.advance(1_000)
+    await store.getState().leave()
+    await store.getState().leave()
+    await store.getState().back()
+    await store.getState().back()
+    h.advance(1_000)
+    await store.getState().tick()
+    expect(store.getState().todayMs).toBe(2_000)
+    expect(store.getState().timer.running).toBe(true)
+  })
+
+  it('切走时合盖睡眠，醒来再切回来：仍按 §5.2 转暂停，不自己走', async () => {
+    const h = harness()
+    const store = createStudyStore(h.deps)
+    await store.getState().start()
+    await store.getState().leave()
+    await store.getState().suspend()
+    h.advanceWallOnly(8 * 3600_000)
+    await store.getState().resume()
+    await store.getState().back()
+    expect(store.getState().timer.running).toBe(false)
+    expect(store.getState().on).toBe(false)
   })
 })

@@ -20,7 +20,8 @@ import { TodayPanel } from './TodayPanel'
  * 同一个格式化函数，不另写一份——两份迟早在边界上对不上。
  */
 export function StudyTimer() {
-  const running = useStudyStore((s) => s.timer.running)
+  // 显示用户的选择：切走时表虽然停着，回来就接着走，所以仍算「计时中」
+  const running = useStudyStore((s) => s.on)
   const todayMs = useStudyStore((s) => s.todayMs)
   const goalMs = useStudyStore((s) => s.goalMs)
   const load = useStudyStore((s) => s.load)
@@ -59,7 +60,7 @@ export function StudyTimer() {
         // 从菜单重看引导时播的是示例视频，不算学习时长（表在重看开始时停了，结束后照原样）
         if (useOnboardingStore.getState().replaying) return
         const study = useStudyStore.getState()
-        if (!study.timer.running) void study.start()
+        if (!study.on) void study.start()
       }),
     [],
   )
@@ -78,6 +79,9 @@ export function StudyTimer() {
     const off = window.api.onStudyLifecycle((event) => {
       void (async () => {
         const s = useStudyStore.getState()
+        // 切走 / 切回来：主进程不等回话
+        if (event === 'away') return void (await s.leave())
+        if (event === 'back') return void (await s.back())
         if (event === 'suspend') await s.suspend()
         else if (event === 'resume') await s.resume()
         else await s.quit()
