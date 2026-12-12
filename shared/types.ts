@@ -74,11 +74,29 @@ export interface MaskConfig {
  * v2-M2 的遮盖设置按同一条路加了 `mask`（TDD §10：**不新开 channel**）。
  */
 export interface ShadowSettings extends ShadowConfig {
+  /** 自动跟读（v2.3 加回来）。同样不新开 channel，挂在这条通道上 */
+  vad: ShadowVadConfig
   mask: MaskConfig
   /** v2-M4 跟读录音（§6）。同样不新开 channel，挂在这条通道上 */
   record: RecordConfig
   /** 播放选项（跟读控制的「播放选项」浮层）。同样不新开 channel */
   play: PlayOptions
+}
+
+/**
+ * 自动跟读的参数（v2.3 加回来，沿用 v2.1 的四个字段和 settings 表里的四个键）。
+ *
+ * 默认值、上下限、清洗和到 vad-web 参数的映射都在 shared/vad-config.ts。
+ */
+export interface ShadowVadConfig {
+  /** 自动跟读总开关。默认关——开了、停在句末时才会开麦 */
+  enabled: boolean
+  /** 从"停止说话"到"自动续播"的**总**时长（含 vad-web 自己的宽限期） */
+  silenceMs: number
+  /** 等用户开口的上限；超了就退回手动，不无限等下去 */
+  speechTimeoutMs: number
+  /** 0~100，越大越容易把声音判成人声。映射到 vad-web 的两个阈值 */
+  sensitivity: number
 }
 
 /**
@@ -120,6 +138,7 @@ export interface RecordConfig {
  */
 export interface ShadowSettingsPatch {
   pauseMs?: number
+  vad?: Partial<ShadowVadConfig>
   mask?: Partial<MaskConfig>
   record?: Partial<RecordConfig>
   play?: Partial<PlayOptions>

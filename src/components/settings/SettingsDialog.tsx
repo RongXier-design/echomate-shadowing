@@ -38,7 +38,8 @@ const FOCUSABLE =
  *   · ReviewSettings   review:getConfig
  *   · GoalSettings     study:setGoal / study:setBeep
  *
- * 「自动跟读」那一组和「跟读录音」的开关在 v2.2 取消了：录音改成跟读时手动开始和结束。
+ * 「跟读录音」的开关在 v2.2 取消了：录音改成跟读时手动开始和结束。
+ * 「自动跟读」v2.2 去掉、v2.3 加回来，但不在这里：开关和三个微调在跟读控制里（ShadowControls 的 AutoShadowRow）。
  *
  * 面板里只有一个主要按钮：AI 服务的「保存」。别的保存都是次要按钮。
  */

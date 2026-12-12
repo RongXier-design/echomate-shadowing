@@ -49,6 +49,23 @@ files:
   - '!node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*'
   - '!node_modules/better-sqlite3/prebuilds/darwin-x64.node'
   # ─────────────────────────────────────────────────────────────────────
+  # 自动跟读（语音检测）的两个包**整个不进包**（v2.1 实测省 146 MB，518 → 372 MB）。
+  #
+  # 它们是 dependencies，所以 electron-builder 默认会把整个目录塞进 asar，
+  # 而**运行时一个字节都不会去读**：
+  #   · JS 已经被 Vite 打进 out/renderer/assets/index-*.js
+  #   · 真正要按文件加载的资源，构建时已经产出到 out/renderer 下
+  #     （模型和 AudioWorklet 走 public/vad/，ort 的 .wasm/.mjs 走 Vite `?url`）
+  #   · 主进程和 preload 压根不 import 它们
+  # 留着等于把同一批文件装两遍，而且是**最胖的那批**：
+  #   onnxruntime-web  —— 四个 wasm 变体，我们只用基础那个（14 MB）
+  #   @ricky0123/vad-web —— 三个 onnx 模型，我们只用 v5（2 MB）
+  #
+  # ⚠️ 前提是"渲染进程完全自包含"。哪天主进程要直接 require 它们，
+  # 这两行（和下面那几个传递依赖）必须一起删掉，否则打包后 require 不到。
+  - '!node_modules/onnxruntime-web'
+  - '!node_modules/@ricky0123/vad-web'
+  # ─────────────────────────────────────────────────────────────────────
   # 运行时没有任何引用路径的包（v2.1-M0，实测省 11.61 MiB）。
   #
   # 判定方法不是"看着像前端包"，是把打包产物里的 import 全列出来：
@@ -60,6 +77,9 @@ files:
   #   react            0.17 MiB ┤ out/renderer/assets/index-*.js，
   #   scheduler        0.08 MiB ┤ 包里这一份从头到尾没人 require
   #   zustand          0.06 MiB ┘
+  #   protobufjs / @protobufjs / onnxruntime-common / flatbuffers / long / platform / guid-typescript
+  #                             onnxruntime-web 的传递依赖。上面已经把 onnxruntime-web 整个排除了，
+  #                             这些是它留下的"孤儿依赖"——根没了，叶子还在
   #   @types/node + undici-types  只有 .d.ts，运行时不存在的东西
   #
   # ⚠️ 前提是"渲染进程完全自包含 + 主进程只引那三个模块"。
@@ -84,6 +104,12 @@ files:
   - '!node_modules/react-dom'
   - '!node_modules/scheduler'
   - '!node_modules/zustand'
+  - '!node_modules/protobufjs'
+  - '!node_modules/@protobufjs'
+  - '!node_modules/onnxruntime-common'
+  - '!node_modules/flatbuffers'
+  - '!node_modules/long'
+  - '!node_modules/platform'
   - '!node_modules/guid-typescript'
   - '!node_modules/@types'
   - '!node_modules/undici-types'
@@ -215,7 +241,10 @@ mac:
     # 原文还说"来判断你这一句是否跟读完成，从而自动继续播放"——那件事已经不存在了。
     # 录音也不再有开关（按了「开始录音」才录）；设置页那一行不再重复这句承诺，
     # 界面上说这件事的地方是首次启动的麦克风那一屏（设计稿 Onb2）。
-    NSMicrophoneUsageDescription: EchoMate 需要使用麦克风，在你跟读时按下「开始录音」后把这一句录下来，供你回听、和原声对比。音频只在本机处理与保存，不会上传。
+    # ⚠️ **v2.3 自动跟读加回来了（可选、默认关）**，麦克风又多了一个用途：
+    # 开着自动跟读时，停在句末会听你有没有开口、读完没有，读完自动录下并继续。
+    # 后半句「只在本机处理与保存，不会上传」仍然一个字不动。
+    NSMicrophoneUsageDescription: EchoMate 需要使用麦克风，在你跟读时把这一句录下来，供你回听、和原声对比；开启「自动跟读」后还会用它判断你这一句读完没有，从而自动继续播放。音频只在本机处理与保存，不会上传。
 
 dmg:
   # 产物名用 ASCII：中文文件名在终端里补全、在 scp/邮件里传都容易出岔子。

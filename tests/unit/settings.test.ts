@@ -1,3 +1,4 @@
+import { DEFAULT_VAD_CONFIG } from '@shared/vad-config'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -162,9 +163,11 @@ describe('跟读断句参数（M8）', () => {
 })
 
 describe('shadow:getConfig / setConfig 的完整载荷', () => {
-  it('读出来是断句 + 遮盖 + 录音一份对象', () => {
+  it('读出来是断句 + 自动跟读 + 遮盖 + 录音一份对象', () => {
     expect(readShadowSettings(db)).toEqual({
       ...DEFAULT_SHADOW_CONFIG,
+      // v2.3 自动跟读加回来，同样挂在这条通道上（默认关）
+      vad: DEFAULT_VAD_CONFIG,
       // v2-M2：同一条通道上多带一个字段，老形状 { pauseMs } / vad 原样还在（TDD §10）
       mask: DEFAULT_MASK_CONFIG,
       // v2-M4 录音按同一条路再加一个字段（§6.1），前面三段一个字没动
@@ -284,11 +287,10 @@ describe('录音设置（v2-M4）', () => {
   })
 
   /**
-   * v2.2 去掉了「跟读录音」开关（录音改成按回车手动开始）和整组自动跟读设置。
-   * 老库里那几个键还躺在 settings 表里——读的时候不认它们，也不因为它们出错；
-   * 写的时候不再往里落。
+   * v2.2 去掉了「跟读录音」开关（录音改成按回车手动开始），那个键老库里还躺着——读的时候不认它。
+   * 自动跟读 v2.3 加回来了，键名和 v2.1 一字不差：用过 v2.1 的库里存着的设置原样接上。
    */
-  it('老库里残留的 shadow.record.enabled / shadow.vad.* 不影响读写，也不再被写回', () => {
+  it('老库里的 shadow.record.enabled 不认；shadow.vad.* 原样接上', () => {
     for (const [k, v] of [
       ['shadow.record.enabled', '1'],
       ['shadow.record.maxBytes', '0'],
@@ -299,7 +301,8 @@ describe('录音设置（v2-M4）', () => {
     }
 
     expect(readRecordConfig(db)).toEqual({ maxBytes: 0 })
-    expect(Object.keys(readShadowSettings(db)).sort()).toEqual(['mask', 'pauseMs', 'play', 'record'])
+    expect(Object.keys(readShadowSettings(db)).sort()).toEqual(['mask', 'pauseMs', 'play', 'record', 'vad'])
+    expect(readShadowSettings(db).vad).toEqual({ ...DEFAULT_VAD_CONFIG, enabled: true, silenceMs: 900 })
 
     writeShadowSettings(db, { record: { maxBytes: RECORD_MAX_BYTES_OPTIONS[0] } })
     const row = (k: string) =>
@@ -307,6 +310,21 @@ describe('录音设置（v2-M4）', () => {
     // 残留的键原样留着，没人去改它
     expect(row('shadow.record.enabled')).toBe('1')
     expect(row('shadow.vad.silenceMs')).toBe('900')
+  })
+
+  it('自动跟读：只写补丁里出现的字段，脏值钳到范围里', () => {
+    expect(readShadowSettings(db).vad).toEqual(DEFAULT_VAD_CONFIG)
+    const saved = writeShadowSettings(db, { vad: { enabled: true } })
+    expect(saved.vad.enabled).toBe(true)
+    const keys = () =>
+      (db.prepare("SELECT key FROM settings WHERE key LIKE 'shadow.vad.%'").all() as Array<{ key: string }>)
+        .map((r) => r.key)
+        .sort()
+    // 拨开关不连带把三个微调的默认值写进库
+    expect(keys()).toEqual(['shadow.vad.enabled'])
+    expect(writeShadowSettings(db, { vad: { speechTimeoutMs: 999_999 } }).vad.speechTimeoutMs).toBe(30_000)
+    expect(keys()).toEqual(['shadow.vad.enabled', 'shadow.vad.speechTimeoutMs'])
+    expect(writeShadowSettings(db, { vad: { enabled: false } }).vad).toMatchObject({ enabled: false, speechTimeoutMs: 30_000 })
   })
 
   it('只改录音上限时，只落 shadow.record.maxBytes 这一个键', () => {

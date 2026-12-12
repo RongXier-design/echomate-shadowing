@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { micFailureCopy } from '@shared/mic'
+import { autoShadowFailureCopy, micFailureCopy } from '@shared/mic'
 import { formatBytes, isRecordFull, RECORD_MAX_BYTES_LABEL } from '@shared/record-config'
 import { hasValidRecording } from '@shared/recording'
+import {
+  formatVadKnob,
+  stepVadKnob,
+  VAD_LABEL,
+  vadKnobAtLimit,
+  type VadKnob,
+} from '@shared/vad-config'
 import { formatTime } from '@shared/youtube'
 import { GuideBanner } from '../onboarding/GuideBanner'
 import type { GuideControl } from '../onboarding/guide'
@@ -14,6 +21,7 @@ import { useUiStore } from '../store/ui'
 import { Icon } from './Icon'
 import { PlayOptions } from './PlayOptions'
 import { StatusNote } from './StatusNote'
+import { Switch } from './Switch'
 import { Tip } from './Tip'
 
 /** 按钮里标快捷键的小方框（设计稿 Components：键位直接写在对应按钮上） */
@@ -73,6 +81,87 @@ function RecordingLive({ startedAt }: { startedAt: number }) {
   )
 }
 
+const KNOBS: VadKnob[] = ['silenceMs', 'speechTimeoutMs', 'sensitivity']
+
+/**
+ * 自动跟读那一行（v2.3）：一个开关 + 三个「− 数值 +」微调，长得和上面那排按钮一样
+ * （白底、墨色细边、3px 圆角），只是矮一档。
+ *
+ * 关着的时候三个微调**照样显示、变灰按不动**：一开一关时整块不长不缩，
+ * 下面的回听行和视频都不会跳（2026-12-11 Xixi 定）。
+ *
+ * 开关拨下去立刻生效：开 = 下一次停在句末时开麦听；关 = 当场关麦、这一句交还给手动。
+ */
+function AutoShadowRow() {
+  const vad = usePlayerStore((s) => s.vad)
+  const setVadConfig = usePlayerStore((s) => s.setVadConfig)
+  const vadStatus = usePlayerStore((s) => s.vadStatus)
+  const on = vad.enabled
+
+  return (
+    <div
+      className="ep-shadow-auto"
+      data-testid="auto-shadow-row"
+      data-on={on}
+      // 引擎此刻怎么样（off / starting / ready / unavailable）。界面上不显示，测试和排查看它
+      data-vad-status={vadStatus}
+    >
+      <div className="ep-auto-box ep-auto-toggle">
+        <span id="auto-shadow-label" className="ep-auto-title">
+          自动跟读
+        </span>
+        <Switch
+          testId="auto-shadow-switch"
+          on={on}
+          labelledBy="auto-shadow-label"
+          onToggle={() => void setVadConfig({ enabled: !on })}
+        />
+      </div>
+      {KNOBS.map((knob) => {
+        const value = vad[knob]
+        const label = VAD_LABEL[knob]
+        const step = (dir: 1 | -1) => void setVadConfig({ [knob]: stepVadKnob(value, knob, dir) })
+        return (
+          <div
+            key={knob}
+            className="ep-auto-box ep-auto-knob"
+            data-testid={`auto-knob-${knob}`}
+            data-value={value}
+            aria-disabled={!on || undefined}
+            role="group"
+            aria-label={label}
+          >
+            <span className="ep-auto-label">{label}</span>
+            <button
+              type="button"
+              className="ep-auto-step"
+              data-testid={`auto-knob-${knob}-down`}
+              aria-label={`${label}：减少`}
+              disabled={!on || vadKnobAtLimit(value, knob, -1)}
+              onClick={() => step(-1)}
+            >
+              −
+            </button>
+            <output className="ep-auto-value" aria-live="polite">
+              {formatVadKnob(knob, value)}
+            </output>
+            <button
+              type="button"
+              className="ep-auto-step"
+              data-testid={`auto-knob-${knob}-up`}
+              aria-label={`${label}：增加`}
+              disabled={!on || vadKnobAtLimit(value, knob, 1)}
+              onClick={() => step(1)}
+            >
+              +
+            </button>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 /**
  * 跟读控制现在处于哪个阶段（设计稿 Shadow 的四个状态 + 读到末尾）。
  *
@@ -111,11 +200,13 @@ export function shadowPhaseOf(s: {
  * 跟读时眼睛在视频和字幕之间来回，要按的键以前在右上角（评估报告 C2）。
  * 现在"听"和"接下来按什么"在同一处，而且每个按钮上都标着自己的快捷键。
  *
- * 四行：
+ * 从上到下（v2.3 定的顺序，整页在 13 寸屏上一屏放下）：
  *   1. 第几句、现在轮到谁；右边是录音状态、进度和「播放选项」的入口
  *   2. 上一句 / 重复本句 / 开始录音 / 继续 / 下一句
- *   3. 回听（只在停在这一句、而且这一句有录音时出现）
- *   4. 一行随阶段变的提示
+ *   3. 一行随阶段变的提示
+ *   4. 自动跟读：开关 + 三个微调
+ *   （出错 / 空间满了的说明插在这里）
+ *   5. 回听（只在停在这一句、而且这一句有录音时出现），放在最下面、按钮小一号
  *
  * ⚠️ 这里**没有**播放键和进度条：播放和进度用视频上的 YouTube 原生控件，
  * 用户在那边拖进度、点播放 / 暂停，跟读都接得上（见 store/player.ts）。
@@ -135,7 +226,8 @@ export function ShadowControls() {
   const loop = usePlayerStore((s) => s.playOptions.loop)
   const pauseAtEnd = usePlayerStore((s) => s.playOptions.pauseAtEnd)
 
-  const review = usePlayerStore((s) => s.review)
+  // 字幕小喇叭点出来的那种回听不归这里管（它不绑在当前句上，见 store 的 review.fromTranscript）
+  const review = usePlayerStore((s) => (s.review?.fromTranscript ? null : s.review))
   const notice = usePlayerStore((s) => s.notice)
   const recordListen = usePlayerStore((s) => s.recordListen)
   const recordCompare = usePlayerStore((s) => s.recordCompare)
@@ -144,6 +236,13 @@ export function ShadowControls() {
 
   const rec = usePlayerStore((s) => s.rec)
   const micError = usePlayerStore((s) => s.micError)
+  const autoError = usePlayerStore((s) => s.autoError)
+  /**
+   * 自动跟读此刻在不在替用户听：停在句末、开着麦等开口（还没超时、用户也没自己动手）。
+   * 提示那一行据此换说法——"不录也可以，读完按 Space 继续"在这时候不对了。
+   */
+  const autoListening = usePlayerStore((s) => s.auto.phase === 'wait_speech')
+  const silenceMs = usePlayerStore((s) => s.vad.silenceMs)
   const recordToggle = usePlayerStore((s) => s.recordToggle)
 
   /**
@@ -259,7 +358,9 @@ export function ShadowControls() {
             ? '单句循环中'
             : '连续播放中'
         : phase === 'recording'
-          ? '读完按 ↩ 结束'
+          ? rec.auto
+            ? '读完停一下就继续'
+            : '读完按 ↩ 结束'
           : lookingUp
             ? '查完词再读也行，不会催你'
             : phase === 'done'
@@ -285,7 +386,11 @@ export function ShadowControls() {
               : '这一句会一直重复。'
             : '连续播放，不会停。想跟读，打开「播放选项」里的「每句播完停下」。'
         : phase === 'recording'
-          ? '麦克风开着。读完按 ↩ 结束录音，不会自动停。'
+          ? rec.auto
+            ? `读完停 ${formatVadKnob('silenceMs', silenceMs)}会自动保存、播下一句。想停在这一句，按 ↩ 结束录音。`
+            : '麦克风开着。读完按 ↩ 结束录音，不会自动停。'
+          : phase === 'turn' && autoListening
+            ? '自动跟读开着：开口就开始录，读完会自动保存、播下一句。'
           : phase === 'done'
             ? loop
               ? `${spaceDoes}。不满意按 ↩ 重录。`
@@ -441,8 +546,129 @@ export function ShadowControls() {
       </div>
 
       {/*
+        引导期间，提示行让位给引导的横幅：两处同时教"接下来按什么"只会互相打架。
+        没有麦克风权限的那条路上多一行去哪儿打开的指引（开麦失败的报错在下面，已经说过就不重复）。
+      */}
+      {guideNoMic && guide?.micDenied && !micError && (
+        <p className="ob-nomic-note" data-testid="guide-nomic-note">
+          录音需要麦克风权限。想打开的话，到「系统设置 › 隐私与安全性 › 麦克风」里打开 EchoMate。
+        </p>
+      )}
+      {guide ? (
+        <GuideBanner guide={guide} />
+      ) : (
+        <>
+          <p className="ep-shadow-hint" data-testid="shadow-hint">
+            {hint}
+          </p>
+
+          {/* 自动跟读：开关 + 三个微调。引导教的是手动的玩法，引导走完再出现（和「播放选项」一样） */}
+          <AutoShadowRow />
+        </>
+      )}
+
+      {notice && (
+        <p className="ep-shadow-hint" data-testid="shadow-notice" role="status">
+          {notice}
+        </p>
+      )}
+
+      {/*
+        麦克风没拿到（设计稿 Errors）：灰色——只是这一句没法录，跟读照常。
+        没有权限时给一个直达系统设置那一页的按钮；另外两种原因的下一步就是再按 ↩。
+      */}
+      {micError && (
+        <StatusNote
+          tone="mute"
+          testId="mic-error"
+          code={micError}
+          title={micFailureCopy(micError).title}
+          actions={
+            micError === 'permission' ? (
+              <button
+                type="button"
+                className="ep-btn ex-note-btn"
+                data-testid="mic-open-settings"
+                data-opened-url={micSettingsUrl}
+                onClick={() => void window.api.openMicSettings().then((r) => setMicSettingsUrl(r.url))}
+              >
+                打开系统设置
+              </button>
+            ) : undefined
+          }
+        >
+          {micFailureCopy(micError).body}
+        </StatusNote>
+      )}
+
+      {/*
+        自动跟读开不了麦 / 起不来：灰色，说清楚"已经退回手动、读完按 Space"。
+        关掉再打开自动跟读就会重试一次（store 里 setVadConfig 会清掉它）。
+      */}
+      {autoError && (
+        <StatusNote
+          tone="mute"
+          testId="auto-shadow-error"
+          code={autoError}
+          title={autoShadowFailureCopy(autoError).title}
+          actions={
+            autoError === 'permission' ? (
+              <button
+                type="button"
+                className="ep-btn ex-note-btn"
+                data-testid="auto-open-settings"
+                onClick={() => void window.api.openMicSettings()}
+              >
+                打开系统设置
+              </button>
+            ) : undefined
+          }
+        >
+          {autoShadowFailureCopy(autoError).body}
+        </StatusNote>
+      )}
+
+      {/*
+        录音空间满了，而且刚撞上（设计稿 Errors）：黄色——说这一句没有录上，给两个出口。
+        「清理全部录音」先弹确认框（删了找不回来）；「去设置调大上限」打开设置浮层。
+        上限说用户选的那个档位名；测试缝把实际上限调小时说真正在生效的那个数。
+      */}
+      {recordFull && fullHit && (
+        <StatusNote
+          tone="warn"
+          testId="record-full"
+          title={`录音已经占满 ${RECORD_MAX_BYTES_LABEL[maxBytes] ?? formatBytes(maxBytes)}，这一句没有录上`}
+          actions={
+            <>
+              <button type="button" className="ep-btn ex-note-btn" data-testid="record-full-clean" onClick={askClear}>
+                清理全部录音
+              </button>
+              <button
+                type="button"
+                className="ep-btn ex-note-btn"
+                data-testid="record-full-settings"
+                onClick={openSettings}
+              >
+                去设置调大上限
+              </button>
+            </>
+          }
+        >
+          清理后就能接着录。只删录音，字幕、生词和学习时长都不动。
+        </StatusNote>
+      )}
+
+      {/* 录音存不上必须说出来（§6.4）：一声不响的话，用户下一次想回听才发现 */}
+      {saveError && (
+        <StatusNote tone="warn" testId="record-error" title="这一句的录音没有存上">
+          {saveError}
+        </StatusNote>
+      )}
+
+      {/*
         回听（§6.1）。**只在停在某句、而且这句已经有录音时出现**——
         没有录音时「听我的」「原声接我的」没有内容。只针对当前句。
+        v2.3 挪到整块的最下面、按钮比上面那排小一号（play.css 的 .ep-shadow-review）。
       */}
       {phase === 'done' && entry && (
         <div className="ep-shadow-review" data-testid="record-review-row">
@@ -497,97 +723,10 @@ export function ShadowControls() {
       )}
 
       {/*
-        引导期间，提示行让位给引导的横幅：两处同时教"接下来按什么"只会互相打架。
-        没有麦克风权限的那条路上多一行去哪儿打开的指引（开麦失败的报错在下面，已经说过就不重复）。
+        第一次录完音时的提示：L / O 两个键（设计稿 Tips）。看过或者回听过一次之后不再出现。
+        讲的是回听那一行，所以紧跟在它下面（v2.3 回听行挪到最下面，它跟着挪）。引导期间不出。
       */}
-      {guideNoMic && guide?.micDenied && !micError && (
-        <p className="ob-nomic-note" data-testid="guide-nomic-note">
-          录音需要麦克风权限。想打开的话，到「系统设置 › 隐私与安全性 › 麦克风」里打开 EchoMate。
-        </p>
-      )}
-      {guide ? (
-        <GuideBanner guide={guide} />
-      ) : (
-        <>
-          {/* 第一次录完音时的提示：L / O 两个键（设计稿 Tips）。看过或者回听过一次之后不再出现 */}
-          {phase === 'done' && entry && <Tip id="listen" />}
-
-          <p className="ep-shadow-hint" data-testid="shadow-hint">
-            {hint}
-          </p>
-        </>
-      )}
-
-      {notice && (
-        <p className="ep-shadow-hint" data-testid="shadow-notice" role="status">
-          {notice}
-        </p>
-      )}
-
-      {/*
-        麦克风没拿到（设计稿 Errors）：灰色——只是这一句没法录，跟读照常。
-        没有权限时给一个直达系统设置那一页的按钮；另外两种原因的下一步就是再按 ↩。
-      */}
-      {micError && (
-        <StatusNote
-          tone="mute"
-          testId="mic-error"
-          code={micError}
-          title={micFailureCopy(micError).title}
-          actions={
-            micError === 'permission' ? (
-              <button
-                type="button"
-                className="ep-btn ex-note-btn"
-                data-testid="mic-open-settings"
-                data-opened-url={micSettingsUrl}
-                onClick={() => void window.api.openMicSettings().then((r) => setMicSettingsUrl(r.url))}
-              >
-                打开系统设置
-              </button>
-            ) : undefined
-          }
-        >
-          {micFailureCopy(micError).body}
-        </StatusNote>
-      )}
-
-      {/*
-        录音空间满了，而且刚撞上（设计稿 Errors）：黄色——说这一句没有录上，给两个出口。
-        「清理全部录音」先弹确认框（删了找不回来）；「去设置调大上限」打开设置浮层。
-        上限说用户选的那个档位名；测试缝把实际上限调小时说真正在生效的那个数。
-      */}
-      {recordFull && fullHit && (
-        <StatusNote
-          tone="warn"
-          testId="record-full"
-          title={`录音已经占满 ${RECORD_MAX_BYTES_LABEL[maxBytes] ?? formatBytes(maxBytes)}，这一句没有录上`}
-          actions={
-            <>
-              <button type="button" className="ep-btn ex-note-btn" data-testid="record-full-clean" onClick={askClear}>
-                清理全部录音
-              </button>
-              <button
-                type="button"
-                className="ep-btn ex-note-btn"
-                data-testid="record-full-settings"
-                onClick={openSettings}
-              >
-                去设置调大上限
-              </button>
-            </>
-          }
-        >
-          清理后就能接着录。只删录音，字幕、生词和学习时长都不动。
-        </StatusNote>
-      )}
-
-      {/* 录音存不上必须说出来（§6.4）：一声不响的话，用户下一次想回听才发现 */}
-      {saveError && (
-        <StatusNote tone="warn" testId="record-error" title="这一句的录音没有存上">
-          {saveError}
-        </StatusNote>
-      )}
+      {!guide && phase === 'done' && entry && <Tip id="listen" />}
 
       {/*
         回听用的 `<audio>`。**渲染在 DOM 里**而不是 `new Audio()`：

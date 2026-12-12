@@ -202,7 +202,8 @@ test.describe('第 3 刀：asar 里没人 require 的包', () => {
    * `data-status="ready"` 得过一遍 store 和 IPC。光看首页可见证明不了"交互还在"。
    *
    * （protobufjs / onnxruntime-common / flatbuffers / long 那一组是语音检测的依赖，
-   * v2.2 删掉自动跟读之后已经不在依赖树里了。）
+   * 只在渲染进程里用、由 Vite 打进 bundle，electron-builder.yml 把它们排除在 asar 外；
+   * 自动跟读 v2.2 去掉过、v2.3 加回来。真模型在构建产物里能不能加载，由 tests/e2e/auto-shadow.spec.ts 的「真的语音检测引擎」验。）
    * @anthropic-ai/sdk 和 better-sqlite3 归下面那条「依赖是从包里解析出来的」。
    */
   test('砍完界面照样渲染，页签照样切', async ({ window }) => {

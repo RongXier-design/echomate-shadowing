@@ -79,3 +79,5 @@ id_rsa*
 .idea/
 coverage/
 
+# 自动跟读的模型和 AudioWorklet：每次 dev / build 时从 node_modules 拷（见 electron.vite.config.ts 的 vadAssets）
+src/public/vad/
