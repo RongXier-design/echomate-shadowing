@@ -78,14 +78,14 @@ test('打卡（打包版）：种 3 天 → 面板 3 个有颜色的格子 → �
   const coloredDays = (await colored.evaluateAll((els) => els.map((el) => el.getAttribute('data-day')))).sort()
   expect(coloredDays).toEqual(SEED_DAYS)
 
-  await expect(window.getByTestId('checkin-total')).toHaveText('累计 1 小时 15 分钟 · 共 3 天')
+  await expect(window.getByTestId('checkin-total')).toHaveText('累计 1 小时 15 分 · 共 3 天')
   await expect(window.getByTestId('checkin-total')).toHaveAttribute('data-ms', String(75 * MIN))
 
   // 3. 点「清零」：确认框逐字（决定 D），写的是「3 天」
   await window.getByTestId('checkin-clear').click()
   await expect(window.getByTestId('checkin-confirm')).toBeVisible()
   await expect(window.getByTestId('checkin-confirm-text')).toHaveText(
-    '将清除 3 天、共 1 小时 15 分钟的学习记录，不可恢复。今日目标（30 分钟）会保留。',
+    '将清除 3 天、共 1 小时 15 分钟的学习记录，不可恢复。每日目标（30 分钟）会保留。',
   )
 
   // 4. 确认清除
