@@ -2,7 +2,16 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { localDayKey } from '@shared/study-day'
 import type { RecordingEntry, RecordingSaveResponse } from '@shared/types'
-import { expect, launchPackaged, loadVideo, readDb, test, waitReady } from './fixtures'
+import {
+  closeTranscriptInfo,
+  expect,
+  launchPackaged,
+  loadVideo,
+  openTranscriptInfo,
+  readDb,
+  test,
+  waitReady,
+} from './fixtures'
 
 /**
  * v2 新增的三个功能在**打包后的应用里**跑一遍（v2-M6 第 3 步，TDD §8）。
@@ -204,10 +213,13 @@ test.describe('字幕遮盖（打包版）', () => {
       await waitReady(page)
       await loadVideo(page, URL)
 
+      // 遮盖控件收在字幕栏的「遮盖选项」浮层里（v2.2 界面改版），要先打开
+      await openTranscriptInfo(page)
       await page.getByTestId('mask-mode-all').click()
       await page.getByTestId('mask-ratio-50').click()
       await expect(page.locator('[data-testid="mask-bar"]')).toHaveAttribute('data-mode', 'all')
       await expect(page.locator('[data-testid="mask-bar"]')).toHaveAttribute('data-ratio', '50')
+      await closeTranscriptInfo(page)
 
       // 先确认真的落库了，否则下面"重启还在"可能只是因为界面默认值碰巧一样
       const stored = Object.fromEntries(
@@ -230,17 +242,27 @@ test.describe('字幕遮盖（打包版）', () => {
       await page.waitForLoadState('domcontentloaded')
       await waitReady(page)
 
-      const bar = page.locator('[data-testid="mask-bar"]')
-      await expect(bar, '重启之后遮盖模式回到默认值了，设置没读回来').toHaveAttribute(
-        'data-mode',
+      // 「遮盖选项」入口在字幕栏头上，没加载视频时不存在，所以先加载视频再验
+      await loadVideo(page, URL)
+
+      // 字幕栏上挂着当前的模式和比例：不点开浮层也能看出设置读回来了
+      const transcript = page.getByTestId('transcript')
+      await expect(transcript, '重启之后遮盖模式回到默认值了，设置没读回来').toHaveAttribute(
+        'data-mask-mode',
         'all',
       )
+      await expect(transcript).toHaveAttribute('data-mask-ratio', '50')
+
+      // 浮层里的控件也是选中的
+      await openTranscriptInfo(page)
+      const bar = page.locator('[data-testid="mask-bar"]')
+      await expect(bar).toHaveAttribute('data-mode', 'all')
       await expect(bar).toHaveAttribute('data-ratio', '50')
       await expect(page.getByTestId('mask-mode-all')).toHaveAttribute('data-on', 'true')
       await expect(page.getByTestId('mask-ratio-50')).toHaveAttribute('data-on', 'true')
+      await closeTranscriptInfo(page)
 
       // 不只是控件选中：字幕真的被遮着
-      await loadVideo(page, URL)
       await expect(page.getByTestId('masked-word').first()).toBeVisible()
     } finally {
       await second.close()
