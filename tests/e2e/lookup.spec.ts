@@ -2587,14 +2587,15 @@ test.describe('设置页', () => {
     await expect(panel).toBeVisible()
 
     /*
-      v2.1-M4-7：OpenAI 的推荐模型定为 gpt-5.6-terra（Xixi 2026-11-27，TDD §7.7）。
+      OpenAI 的推荐模型：2026-11-27 定为 gpt-5.6-terra（v2.1-M4-7，TDD §7.7），
+      2026-12-13 Xixi 实际用过 4o 后改为 gpt-4o（快得多、效果够用，见 shared/llm-presets.ts）。
       预设和占位提示共用 RECOMMENDED_OPENAI_MODEL——这里用**字面量**断言，改了那个常量这条会红，
-      逼着回头看 M4-7 的对比结论（常量断言常量的话，改成什么都是绿的）。
+      逼着回头看选它的理由（常量断言常量的话，改成什么都是绿的）。
     */
-    await expect(window.getByTestId('model-input')).toHaveAttribute('placeholder', 'gpt-5.6-terra')
+    await expect(window.getByTestId('model-input')).toHaveAttribute('placeholder', 'gpt-4o')
     await window.getByTestId('preset-OpenAI').click()
     await expect(window.getByTestId('base-url-input')).toHaveValue('https://api.openai.com/v1')
-    await expect(window.getByTestId('model-input')).toHaveValue('gpt-5.6-terra')
+    await expect(window.getByTestId('model-input')).toHaveValue('gpt-4o')
 
     // 预设一键填入接口地址
     await window.getByTestId('preset-DeepSeek').click()
