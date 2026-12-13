@@ -11,7 +11,7 @@ import { readKeyFile } from '../../scripts/llm-key-file'
  * ——那里可能有真 key，测试读到它就等于把它放进了测试输出。
  * 用例里的 key 全是假的 `sk-test-…`。
  */
-const DIR = mkdtempSync(join(tmpdir(), 'echomate-keyfile-'))
+const DIR = mkdtempSync(join(tmpdir(), 'rami-keyfile-'))
 afterAll(() => rmSync(DIR, { recursive: true, force: true }))
 
 let n = 0

@@ -425,7 +425,7 @@ test('浮层里点「暂停」就停住；再次播放会重新自动开始', as
 })
 
 /**
- * 表开了之后，在 EchoMate 里面**什么时候停只看用户**（切到别的应用会停，见「切走就停」那一组）。
+ * 表开了之后，在 Rami 里面**什么时候停只看用户**（切到别的应用会停，见「切走就停」那一组）。
  *
  * 切到生词本、把视频暂停，计时都照常走。
  * 哪天有人加上"切页就停表"或"只在播放时计时"，这一条当场红。
@@ -984,7 +984,7 @@ async function emitPower(
 }
 
 /**
- * 模拟 EchoMate 的主窗口失去 / 拿到焦点（v2.3「切走就停」）。
+ * 模拟 Rami 的主窗口失去 / 拿到焦点（v2.3「切走就停」）。
  * BrowserWindow 的 blur / focus 会转成 app 的 browser-window-blur / -focus，主进程据此判断人在不在。
  * E2E 的窗口是藏起来的、本来就没有焦点，所以 blur 之后「没有窗口有焦点」成立。
  */
@@ -1036,7 +1036,7 @@ test.describe('切走就停（v2.3）', () => {
     expect(await shown(window)).toBe(idle)
   })
 
-  test('焦点一闪就回来（在 EchoMate 自己的窗口之间切换）：不算切走，不多写一次库', async ({
+  test('焦点一闪就回来（在 Rami 自己的窗口之间切换）：不算切走，不多写一次库', async ({
     window,
     app,
     userDataDir,

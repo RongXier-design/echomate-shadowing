@@ -29,18 +29,18 @@ export function buildMenuTemplate({ isPackaged, devtools, send, openYouTubeLogin
 
   return [
     {
-      label: 'EchoMate',
+      label: 'Rami',
       submenu: [
-        { role: 'about', label: '关于 EchoMate' },
+        { role: 'about', label: '关于 Rami' },
         { type: 'separator' },
         { id: 'settings', label: '设置…', accelerator: 'CommandOrControl+,', click: () => send('open-settings') },
         { id: 'youtube-login', label: '登录 YouTube…', click: () => openYouTubeLogin() },
         { type: 'separator' },
-        { role: 'hide', label: '隐藏 EchoMate', accelerator: 'Command+H' },
+        { role: 'hide', label: '隐藏 Rami', accelerator: 'Command+H' },
         { role: 'hideOthers', label: '隐藏其他', accelerator: 'Command+Alt+H' },
         { role: 'unhide', label: '全部显示' },
         { type: 'separator' },
-        { role: 'quit', label: '退出 EchoMate', accelerator: 'Command+Q' },
+        { role: 'quit', label: '退出 Rami', accelerator: 'Command+Q' },
       ],
     },
     {

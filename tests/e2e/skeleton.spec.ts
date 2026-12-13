@@ -26,11 +26,11 @@ const DEV_YTDLP = findYtDlpPath(undefined, process.env, ROOT)
 test('应用能启动并渲染播放页', { tag: '@smoke' }, async ({ window }) => {
   /*
     原来验的是播放页那个 <h1>影子跟读</h1>。v2-M5 第 2 步把它删了——
-    页面标题的位置由顶栏左上角的品牌字接管，应用也改名叫 EchoMate。
+    页面标题的位置由顶栏左上角的品牌字接管，应用也改名叫 EchoMate（2026-12-13 又改名 Rami）。
     换成按 testid 找那个品牌字，断言**仍然是正面的**：它要求那行字
     真的渲染出来、而且内容对。
   */
-  await expect(window.getByTestId('app-brand')).toHaveText('EchoMate')
+  await expect(window.getByTestId('app-brand')).toHaveText('Rami')
   await expect(window.locator('[data-testid="error"]')).toHaveCount(0)
   const shot = await shoot(window, 'skeleton')
   expect(existsSync(shot)).toBe(true)

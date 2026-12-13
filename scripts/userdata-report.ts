@@ -152,7 +152,7 @@ export function formatReport(r: Report, header: string): string[] {
  * 副本那边正常打开（不加 immutable），SQLite 会把 `-wal` 合并进来——改的是副本。
  */
 function reportViaCopy(dbPath: string): Report {
-  const tmp = mkdtempSync(join(tmpdir(), 'echomate-inspect-'))
+  const tmp = mkdtempSync(join(tmpdir(), 'rami-inspect-'))
   try {
     const copy = join(tmp, DB_FILE)
     copyFileSync(dbPath, copy)
@@ -200,7 +200,7 @@ export function runInspect(o: {
   } else {
     if (existsSync(`${dbPath}-wal`)) {
       o.err(`拒绝执行：${dbPath}-wal 存在——应用多半还开着（或上次没正常退出），只读打开会读到旧数字。`)
-      o.err('先完全退出应用（⌘Q，再 pgrep -il echomate 确认没有输出）再核对；')
+      o.err('先完全退出应用（⌘Q，再 pgrep -il rami 确认没有输出）再核对；')
       o.err('或者加 --via-copy：复制到临时目录、在副本上合并 -wal 后读，原目录照样一个字节不写。')
       return 1
     }

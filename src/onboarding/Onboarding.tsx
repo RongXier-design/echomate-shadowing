@@ -15,7 +15,7 @@ import { GUIDE_VIDEO_ID, micTestLevel, useOnboardingStore, type SampleStatus } f
 const CoverLeaving = createContext(false)
 
 /**
- * 介绍那几屏共用的版面（设计稿 Onb1 / Onb2*）：报头一行（第几步 | EchoMate | 跳过介绍）、
+ * 介绍那几屏共用的版面（设计稿 Onb1 / Onb2*）：报头一行（第几步 | Rami: Repeat after me | 跳过介绍）、
  * 中间的内容、底部一行（字幕工具的准备情况 + 这一屏的主要按钮）。
  */
 function Frame({
@@ -69,7 +69,7 @@ function Frame({
           <span className="ob-step" data-testid="onboarding-step">
             第 {stepNo} 步，共 3 步
           </span>
-          <span className="ob-brand">EchoMate</span>
+          <span className="ob-brand">Rami: Repeat after me</span>
           <button type="button" className="ep-link ob-skip" data-testid="onboarding-skip" onClick={skip}>
             跳过介绍
           </button>
@@ -473,7 +473,7 @@ export function Onboarding() {
           <div className="ob-mic-side ob-mock" aria-hidden="true">
             <span className="ep-label">接下来 macOS 会弹出这样一个框</span>
             <div className="ob-mock-dialog">
-              <strong>“EchoMate”想要使用麦克风</strong>
+              <strong>“Rami”想要使用麦克风</strong>
               <span>用于录下你的跟读，方便和原声对比。</span>
               <div className="ob-mock-buttons">
                 <span>不允许</span>
@@ -543,7 +543,7 @@ export function Onboarding() {
                   <ol>
                     <li>打开「系统设置」</li>
                     <li>进入「隐私与安全性」›「麦克风」</li>
-                    <li>打开 EchoMate 右边的开关</li>
+                    <li>打开 Rami 右边的开关</li>
                   </ol>
                   <button
                     type="button"

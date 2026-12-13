@@ -102,7 +102,7 @@ test.describe('启动加载画面', () => {
       expect(log.goneAt! - log.appearedAt!).toBeLessThan(1500)
 
       // 长相（设计稿 Splash）：报头、一条进度线、一行小字
-      expect(log.html).toContain('EchoMate')
+      expect(log.html).toContain('Rami: Repeat after me')
       expect(log.html).toContain('正在准备字幕工具')
       expect(log.html).toContain('role="progressbar"')
       expect(log.html).toContain('aria-label="正在启动"')
@@ -559,7 +559,7 @@ test.describe('出错和提醒 · 按回车录音', () => {
     await expect(window.getByTestId('mic-error-title')).toHaveText('没有麦克风权限，这一句没法录')
     expect(await rgb(window, 'mic-error-title')).toBe(GREY)
     await expect(note).toContainText(
-      '到「系统设置 › 隐私与安全性 › 麦克风」里打开 EchoMate 的开关。跟读不受影响。',
+      '到「系统设置 › 隐私与安全性 › 麦克风」里打开 Rami 的开关。跟读不受影响。',
     )
     await expect(note.getByRole('button')).toHaveText(['打开系统设置'])
     await shot(window, 'error-mic')

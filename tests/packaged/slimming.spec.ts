@@ -231,8 +231,8 @@ test.describe('第 3 刀：asar 里没人 require 的包', () => {
  * 结果**应用照常启动，整套用例只有白名单那一条红**。
  *
  * 原因是 Node 找不到 `@anthropic-ai/sdk` 时会沿目录树**一路往上找**：
- *   …/dist/mac-arm64/EchoMate.app/Contents/Resources/app.asar/out/main/
- *   → app.asar/node_modules（被排除了）→ Resources/ → Contents/ → EchoMate.app/
+ *   …/dist/mac-arm64/Rami.app/Contents/Resources/app.asar/out/main/
+ *   → app.asar/node_modules（被排除了）→ Resources/ → Contents/ → Rami.app/
  *   → mac-arm64/ → dist/ → **仓库根目录的 node_modules/** ← 在这里找到了
  *
  * 也就是说：**只要 dist/ 躺在仓库里，整套打包用例就看不见"运行时依赖没打进包"**，

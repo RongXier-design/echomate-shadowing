@@ -28,7 +28,7 @@ export interface MicFailureCopy {
 const COPY: Record<MicFailureKind, MicFailureCopy> = {
   permission: {
     title: '没有麦克风权限，这一句没法录',
-    body: '到「系统设置 › 隐私与安全性 › 麦克风」里打开 EchoMate 的开关。跟读不受影响。',
+    body: '到「系统设置 › 隐私与安全性 › 麦克风」里打开 Rami 的开关。跟读不受影响。',
   },
   device: {
     title: '没找到可用的麦克风，这一句没法录',
@@ -54,7 +54,7 @@ export function micFailureCopy(kind: MicFailureKind): MicFailureCopy {
 const AUTO_COPY: Record<MicFailureKind, MicFailureCopy> = {
   permission: {
     title: '没有麦克风权限，自动跟读用不了',
-    body: '到「系统设置 › 隐私与安全性 › 麦克风」里打开 EchoMate 的开关，再把自动跟读关掉重开。现在读完按 Space 继续。',
+    body: '到「系统设置 › 隐私与安全性 › 麦克风」里打开 Rami 的开关，再把自动跟读关掉重开。现在读完按 Space 继续。',
   },
   device: {
     title: '没找到可用的麦克风，自动跟读用不了',

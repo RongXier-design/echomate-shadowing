@@ -88,8 +88,8 @@ test('菜单栏是中文的五个菜单，设置… 绑在 ⌘, 上；开发版�
   )
   expect(menu).toEqual([
     {
-      label: 'EchoMate',
-      items: ['关于 EchoMate', '—', '设置…', '登录 YouTube…', '—', '隐藏 EchoMate', '隐藏其他', '全部显示', '—', '退出 EchoMate'],
+      label: 'Rami',
+      items: ['关于 Rami', '—', '设置…', '登录 YouTube…', '—', '隐藏 Rami', '隐藏其他', '全部显示', '—', '退出 Rami'],
     },
     { label: '编辑', items: ['撤销', '重做', '—', '剪切', '拷贝', '粘贴', '全选'] },
     // 测试跑的是没打包的应用：显示菜单里有开发用的三项

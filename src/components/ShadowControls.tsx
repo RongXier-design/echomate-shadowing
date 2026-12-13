@@ -553,7 +553,7 @@ export function ShadowControls() {
       */}
       {guideNoMic && guide?.micDenied && !micError && (
         <p className="ob-nomic-note" data-testid="guide-nomic-note">
-          录音需要麦克风权限。想打开的话，到「系统设置 › 隐私与安全性 › 麦克风」里打开 EchoMate。
+          录音需要麦克风权限。想打开的话，到「系统设置 › 隐私与安全性 › 麦克风」里打开 Rami。
         </p>
       )}
       {guide ? (

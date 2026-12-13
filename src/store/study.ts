@@ -20,7 +20,7 @@ import type { StudyDayEntry, StudyResponse, StudyToday } from '@shared/types'
  *
  * ## 切走就停（v2.3，2026-12-12 定）
  *
- * EchoMate 不是当前在用的应用时（切到别的应用、最小化）表停下，切回来接着走。
+ * Rami 不是当前在用的应用时（切到别的应用、最小化）表停下，切回来接着走。
  * 「人在不在」由主进程看窗口焦点判断、推过来（`leave()` / `back()`，见 study-lifecycle.ts），
  * 这里**不听**渲染层的 blur / focus：点进 YouTube 播放器（跨源 iframe）也会让渲染层 blur。
  *
@@ -137,7 +137,7 @@ export interface StudyState {
    * 和 `timer.running` 只差在「人切走了」那一段：那时 on 为 true、表不走。
    */
   on: boolean
-  /** EchoMate 此刻不是当前在用的应用（主进程推过来） */
+  /** Rami 此刻不是当前在用的应用（主进程推过来） */
   away: boolean
   /** 今日目标毫秒数，0 = 不设目标。权威值来自主进程的快照 */
   goalMs: number
@@ -343,7 +343,7 @@ export function createStudyStore(deps: StudyDeps): UseBoundStore<StoreApi<StudyS
       },
 
       async start() {
-        // 人不在 EchoMate 里（比如切走时视频还在播、开始了下一句）：先记下「要走」，回来再开
+        // 人不在 Rami 里（比如切走时视频还在播、开始了下一句）：先记下「要走」，回来再开
         if (get().away) {
           held = true
           set({ on: true })

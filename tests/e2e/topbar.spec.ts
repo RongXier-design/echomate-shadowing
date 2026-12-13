@@ -6,7 +6,7 @@ import { SCREENSHOT_DIR, test, expect, selectFirstWord, shoot, unhover, writeDb,
 /**
  * 顶栏（v2-M5 §7.1 第 1 条 / §7.3；v2.2 改成报纸式的两行报头）。
  *
- * 第一行三格：左「今日已练 12:30」、中间报头 EchoMate、右「设置」；
+ * 第一行三格：左「今日已练 12:30」、中间报头 Rami、右「设置」；
  * 第二行是页面导航「跟读 / 生词本 / 复习 N」，上面一条细线、下面一条双线。
  *
  * 这一组盯的是**隐藏原生标题栏之后多出来的那几条约束**——它们一条都不会
@@ -145,7 +145,7 @@ test('两行报头：今日已练在左、报头居中、设置在右；导航�
   const tabs = await box('tabs')
 
   await expect(window.getByTestId('today-open')).toHaveText('今日已练 0:00')
-  await expect(window.getByTestId('app-brand')).toHaveText('EchoMate')
+  await expect(window.getByTestId('app-brand')).toHaveText('Rami')
   await expect(window.getByTestId('settings-open')).toHaveText('设置')
 
   // 第一行：左中右

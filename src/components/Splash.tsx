@@ -83,7 +83,7 @@ export function Splash() {
 
   return (
     <div className="ex-splash" data-testid="splash" data-phase={phase} aria-busy={phase === 'show'}>
-      <span className="ex-splash-brand">EchoMate</span>
+      <span className="ex-splash-brand">Rami: Repeat after me</span>
       <div className="ex-splash-status">
         {/* 没有 aria-valuenow：这是一条"正在进行"的线，不是真的量出来的百分比 */}
         <div className="ex-splash-bar" role="progressbar" aria-label="正在启动" data-testid="splash-bar">

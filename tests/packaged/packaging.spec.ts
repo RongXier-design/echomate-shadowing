@@ -165,7 +165,7 @@ test.describe('打包产物', () => {
     /**
      * ⚠️ 第一次跑这条（以及**每次重新打包之后**）可能会卡住：
      * ad-hoc 签名的应用问 macOS 要它自己那把 Safe Storage 密钥时，
-     * 系统会弹「"EchoMate" 想要访问你的钥匙串」。签名每次打包都会变，
+     * 系统会弹「"Rami" 想要访问你的钥匙串」。签名每次打包都会变，
      * 在系统看来就是"另一个程序"，所以会再问一次。
      *
      * 裸等的话这里只会报一个 90 秒超时，完全看不出是弹窗挡着——
@@ -179,7 +179,7 @@ test.describe('打包产物', () => {
             reject(
               new Error(
                 '读 safeStorage 状态超过 30 秒没返回。\n' +
-                  '多半是 macOS 正弹着「"EchoMate" 想要访问你的钥匙串」的授权框。\n' +
+                  '多半是 macOS 正弹着「"Rami" 想要访问你的钥匙串」的授权框。\n' +
                   '手动点「始终允许」，这条用例之后就会一直是绿的；\n' +
                   '真实用户第一次在设置页保存 key 时看到的也是同一个框。',
               ),
@@ -304,7 +304,7 @@ test.describe('打包产物', () => {
 })
 
 /**
- * 应用身份（v2-M5 §7.1 第 8 条「改名 EchoMate」的配套，**打包版那一半**）。
+ * 应用身份（v2-M5 §7.1 第 8 条「改名 EchoMate」、2026-12-13「改名 Rami」的配套，**打包版那一半**）。
  *
  * 改名只改"看得见的名字"（`CFBundleName`）。身份必须一个字不动：
  *
@@ -324,7 +324,7 @@ test.describe('打包产物', () => {
  */
 test.describe('应用身份（打包版）', () => {
   const APP_NAME = 'youtube-shadow-reading'
-  const PRODUCT_NAME = 'EchoMate'
+  const PRODUCT_NAME = 'Rami'
 
   test('打包后的 app.getName() 仍是 youtube-shadow-reading', async ({ app }) => {
     const name = await app.evaluate(({ app: electronApp }) => electronApp.getName())
@@ -370,7 +370,7 @@ test.describe('应用身份（打包版）', () => {
     expect(
       Object.hasOwn(packed, 'productName'),
       'electron-builder 把 productName 写进了 asar 里的 package.json。' +
-        '这会让 app.name 变成 EchoMate，userData 和钥匙串条目一起改名。' +
+        '这会让 app.name 变成 Rami，userData 和钥匙串条目一起改名。' +
         '对策：在 electron/main/index.ts 最顶上（任何 app.getPath 之前）' +
         "加 app.setName('youtube-shadow-reading')。",
     ).toBe(false)
@@ -382,7 +382,7 @@ test.describe('应用身份（打包版）', () => {
    * 少了这一条，上面三条在"什么都没改"时也全是绿的——
    * 那就变成了"证明没出事"，而没有证明"事做了"。
    */
-  test('用户看到的名字是 EchoMate（CFBundleName + bundle 文件名）', () => {
+  test('用户看到的名字是 Rami（CFBundleName + bundle 文件名）', () => {
     const { appDir } = findPackagedApp()
 
     const plist = spawnSync(
