@@ -82,7 +82,7 @@ export function App() {
     <div className="app">
       {/*
         顶栏（v2.2 报头）。两行：
-          第一行三格 [今日已练 | EchoMate | 设置]，报头永远在正中；
+          第一行三格 [今日已练 | Rami | 设置]，报头永远在正中；
           第二行是页面导航，居中，上面一条细线、下面一条双线。
 
         ⚠️ 整条顶栏是**拖动窗口的区域**（原生标题栏已经隐藏，见
@@ -104,7 +104,7 @@ export function App() {
 
           {/* 报头。点它回到「跟读」页——和网站的 logo 回首页同一个习惯 */}
           <button type="button" className="brand" data-testid="app-brand" onClick={() => setTab('play')}>
-            EchoMate
+            Rami
           </button>
 
           <div className="topbar-right">

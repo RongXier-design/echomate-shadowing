@@ -14,7 +14,7 @@ import react from '@vitejs/plugin-react'
  */
 function sandboxedPreload(name: string, entry: string): Plugin {
   return {
-    name: `echomate:sandboxed-preload:${name}`,
+    name: `rami:sandboxed-preload:${name}`,
     apply: 'build',
     async buildStart() {
       const result = await viteBuild({
@@ -59,7 +59,7 @@ function vadAssets(): Plugin {
   const dist = resolve(__dirname, 'node_modules/@ricky0123/vad-web/dist')
   const dest = resolve(__dirname, 'src/public/vad')
   return {
-    name: 'echomate:vad-assets',
+    name: 'rami:vad-assets',
     buildStart() {
       mkdirSync(dest, { recursive: true })
       for (const name of ['silero_vad_v5.onnx', 'vad.worklet.bundle.min.js']) {

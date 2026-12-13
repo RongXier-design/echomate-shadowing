@@ -421,7 +421,7 @@ async function probeCancel(provider: Provider, log: RawLog): Promise<void> {
 // ---------------------------------------------------------------- main
 
 async function main(): Promise<void> {
-  console.log(`\nEchoMate 流式探针（v2.1-M3-1）`)
+  console.log(`\nRami 流式探针（v2.1-M3-1）`)
   console.log(`  供应商地址  ${BASE_URL}`)
   console.log(`  模型        ${MODEL}`)
   console.log(`  max_tokens  ${MAX_TOKENS}`)

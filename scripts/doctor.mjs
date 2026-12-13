@@ -127,7 +127,7 @@ await check('optional', '设置页已存的 key（safeStorage）', () => {
 
 const pad = (s, n) => s + ' '.repeat(Math.max(0, n - [...s].reduce((w, c) => w + (c.charCodeAt(0) > 255 ? 2 : 1), 0)))
 
-console.log('\n环境自检 — EchoMate\n')
+console.log('\n环境自检 — Rami\n')
 for (const group of ['required', 'optional']) {
   const rows = results.filter((r) => r.level === group)
   console.log(group === 'required' ? '必需能力' : '可选能力（缺失只会 skip 对应验证）')

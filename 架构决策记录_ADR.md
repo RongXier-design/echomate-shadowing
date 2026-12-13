@@ -1,7 +1,7 @@
 # 架构决策记录（ADR）— YouTube 影子跟读应用
 
 > 文档性质：架构决策记录（Architecture Decision Record）。记录关键技术选型、依据、已知风险与待决问题，作为后续开发的依据。
-> 最后更新：2026-12-11（ADR-4 恢复：v2.3 把自动跟读加回来，可选、默认关）；此前 2026-12-09（ADR-4 废止：v2.2 去掉自动跟读和 VAD）； 2026-12-04（新增 ADR-8：发音只用系统朗读，推翻 v2.1 TDD §5.4 的「A 增强」）、2026-09-15
+> 最后更新：2026-12-13（新增 ADR-9：产品改名为「Rami: Repeat after me」）；此前 2026-12-11（ADR-4 恢复：v2.3 把自动跟读加回来，可选、默认关）；此前 2026-12-09（ADR-4 废止：v2.2 去掉自动跟读和 VAD）； 2026-12-04（新增 ADR-8：发音只用系统朗读，推翻 v2.1 TDD §5.4 的「A 增强」）、2026-09-15
 > 来源：与 AI 的多轮技术讨论。
 > 说明：文中引用的 TDD / BACKLOG 编号是内部设计文档，未公开。
 
@@ -172,6 +172,42 @@ AI 能力用 **BYOK（用户自带 API Key）**，数据用**本地 SQLite**，�
 **以后要恢复真人发音的前提**：① 先有一个**确实能用**的录音来源（地址真的能取到音频）；② 在打包版上**真机证过播得出来**（离线用例证不了——M2-5 ~ M7-5d 的用例全用假地址 + 假播放函数，一条都没红过）；③ 改 CSP 之前看 `tests/unit/csp.test.ts`，它钉着 `media-src` 恰好 `'self' blob:`。
 
 **遗留**：库里旧的 settings 键 `dict.onlineAudio` 不迁移、不删、没人再读（v2.1 TDD §11）。旧的在线查词路 `FreeDictionarySource`（只有 `npm run smoke` 会走到）这次不动。
+
+---
+
+### ADR-9：产品名 = 「Rami: Repeat after me」（替换 EchoMate）  ✅ 已定（2026-12-13）
+**决策**：产品由 EchoMate 改名为 **Rami**，对外全称写作 **「Rami: Repeat after me」**。Rami 由 Repeat after me 的首字母 RAM 加尾音 i 而来，作为昵称式品牌名。
+
+**写法**：用句子式大小写 **Repeat after me**（只有首字母大写），不用标题式的 Repeat After Me。句子式让它读起来像 Rami 开口说的一句话，而不是一个标题，正好强化"Rami 在领读"的设定。
+
+**"me" 指谁**（2026-12-13 讨论过）：
+- 英语里 "Repeat after me" 是领读的人对跟读的人说的话：me 是领读方，省略的主语 you 是跟读方。放到本应用里，me = 视频 / Rami，you = 用户，跟实际流程一致：视频先播一句，用户跟读。
+- 潜在歧义：很多应用名里的 me 指用户自己（Remind Me、Wake Me Up），扫一眼可能被理解成"应用重复用户的话"。
+- 化解办法：把 **Rami 设定成领读的角色**，"Rami:" 前缀像是 Rami 在开口说话，me 自然就指 Rami。界面文案、介绍页都沿用这个设定。
+- 备选（没选）：Repeat And Mimic It（首字母正好 R-A-M-I、没有 me 的歧义，但读起来像功能说明，没有画面感）。
+
+**依据**：
+- "Repeat after me" 是老师领读时的口头语，直接点出影子跟读这个核心功能；比 "Video Shadowing Companion" 这类功能描述更有温度。
+- 只描述**已经做出来**的功能（跟读），不依赖还没做的 role-play，以后加功能也不会名不副实。
+- Rami 两个音节，中英文用户都好念，像人名，延续了 EchoMate 里 "Mate" 的陪伴感。
+- 被放弃的候选：Video Shadowing Companion（缩写 VSC 撞 VS Code / 车身稳定控制）、Vlog Shadowing Studio（缩写 VSS 撞 Windows 的 Volume Shadow Copy Service）、ViSCo、Shadio。直接用 RAM 会撞电脑内存和 Ram 皮卡。
+
+**撞名核查**（2026-12-13，只查了应用商店和网上同名产品，**没查正式商标数据库**）：
+- 语言学习类里没有叫 Rami 的应用。App Store 里的 Rami 大多是纸牌游戏（法语里 rummy 叫 rami），另有一个习惯养成类的 Rami The App。→ **单写 "Rami" 很难被搜到，对外一律带全称或后缀**。
+- Product Hunt 上有一个小产品叫 "Repeat After Me!"，同样做英语 speech shadowing。→ 对外不要只用 "Repeat after me"，用 "Rami: Repeat after me"。
+- RamLingo 也是跟读应用，宣传语里有 repeat-after-me，名字发音接近，可能被混淆，记一笔。
+- 拿 YouTube 视频做跟读的竞品已经不少（Speak Pro、ShadowingGO 等），差异化要靠智能断句、AI 讲解、复习和后续的 role-play。
+
+**落地时要注意**：
+- 改名只改**显示名**（窗口标题、菜单、dmg 名、关于页等）。数据目录 `youtube-shadow-reading`、钥匙串条目 `youtube-shadow-reading Safe Storage` 和 appId 这类**内部标识先不要动**：Electron 的数据目录和 safeStorage 钥匙串条目都跟应用名挂钩，一改就可能读不到旧数据库、解不开已存的 API key（`llm-key.bin`）。真要改，得先设计迁移方案，按发版流程在测试库上验过。
+- 正式发布或收费之前，再查一遍商标数据库（美国 USPTO、台湾智慧局等）。
+
+**落地（2026-12-13）**：
+- 应用名（`CFBundleName` / bundle 文件名 `Rami.app`）、菜单（关于 / 隐藏 / 退出 Rami）、安装包名 `Rami-<版本>-<arch>.dmg`、麦克风授权文案、顶栏报头用短名 **Rami**。macOS 文件名里不能有冒号，所以凡是会变成文件名的地方都不能用全称。
+- 窗口标题、启动页、上手引导的报头、README 标题用全称 **Rami: Repeat after me**。
+- `package.json` 的 `name`（`youtube-shadow-reading`）和 `appId`（`com.xixi.shadowreading`）没动，`tests/unit/app-identity.test.ts` 继续钉着；数据目录、钥匙串条目、麦克风授权都接着用。
+- 没改的：git 历史和已发布的 2.1.0（安装包里叫 EchoMate，留作历史）；开发用的本机目录 `~/.echomate-dev`（只有开发脚本用，改了要连本机文件夹一起挪）。
+- 装过 EchoMate 的用户：装好 Rami 后旧的 EchoMate.app 不会自动消失，手动拖进废纸篓即可，数据不受影响（README「以前装过 EchoMate」）。
 
 ---
 

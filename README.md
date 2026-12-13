@@ -1,14 +1,14 @@
-# EchoMate · 影子跟读
+# Rami: Repeat after me · 影子跟读
 
-> **English intro** — EchoMate is a macOS desktop app for practicing English by *shadowing* real YouTube videos.
-> Paste a video link, and EchoMate fetches the captions, splits them into natural speaking units, and pauses after
+> **English intro** — Rami: Repeat after me is a macOS desktop app for practicing English by *shadowing* real YouTube videos.
+> Paste a video link, and Rami fetches the captions, splits them into natural speaking units, and pauses after
 > each one so you can repeat it out loud; press a key to record yourself and compare with the original.
 > Tap any word for an offline English–Chinese dictionary entry, ask your own AI provider for an in-depth explanation,
 > save words to a vocabulary book and review them with spaced repetition.
 > Everything stays on your Mac: no account, no server; AI features use your own API key (BYOK).
 > Apple silicon Macs only. The interface is in Chinese.
 
-EchoMate 是一个用 YouTube 视频练英语「影子跟读」（shadowing）的 macOS 桌面应用：
+**Rami: Repeat after me**（简称 Rami）是一个用 YouTube 视频练英语「影子跟读」（shadowing）的 macOS 桌面应用：
 贴一个视频链接，它把字幕切成一句一句的「跟读单元」，播完一句就停下来等你跟读；
 遇到不认识的词，点一下就能查离线词典，想深入了解再请 AI 讲解；收藏的词进生词本，按间隔重复复习。
 
@@ -44,7 +44,7 @@ EchoMate 是一个用 YouTube 视频练英语「影子跟读」（shadowing）�
 
 菜单栏里还有：
 
-- **EchoMate › 设置…**（⌘,）：和顶栏的「设置」一样。
+- **Rami › 设置…**（⌘,）：和顶栏的「设置」一样。
 - **帮助 › 重新看一遍上手引导**：把第一次打开时的介绍和上手引导再走一遍。用的是引导自己的示例视频，走完或跳过后回到你原来的页面、视频和那一句；学习时长、生词、录音、设置都不受影响。
 
 ## 系统要求
@@ -57,21 +57,26 @@ EchoMate 是一个用 YouTube 视频练英语「影子跟读」（shadowing）�
 
 ## 安装
 
-1. 到本仓库的 **Releases** 页面下载 `EchoMate-<版本号>-arm64.dmg`（页面上写着它的 sha256，可以用 `shasum -a 256 <文件>` 核对）。
-2. 打开 dmg，把 **EchoMate** 拖进「应用程序」。
-3. 打开 EchoMate。
+1. 到本仓库的 **Releases** 页面下载 `Rami-<版本号>-arm64.dmg`（页面上写着它的 sha256，可以用 `shasum -a 256 <文件>` 核对）。2.1.0 及更早的版本还叫 EchoMate，文件名是 `EchoMate-<版本号>-arm64.dmg`。
+2. 打开 dmg，把 **Rami** 拖进「应用程序」。
+3. 打开 Rami。
+
+### 以前装过 EchoMate
+
+应用 2026-12 从 EchoMate 改名为 Rami。装好 Rami 之后，「应用程序」里的旧 EchoMate 不会自动消失，**把它拖进废纸篓就行**。
+视频库、生词本、录音、学习时长和存下的 API key 都在原来的数据目录里，Rami 会接着用，不用重新设置。
 
 ### 被系统拦下、打不开怎么办
 
-EchoMate 没有 Apple 开发者证书（是 ad-hoc 签名），所以第一次打开时 macOS 可能会拦下，提示「无法验证开发者」之类。按下面的顺序试：
+Rami 没有 Apple 开发者证书（是 ad-hoc 签名），所以第一次打开时 macOS 可能会拦下，提示「无法验证开发者」之类。按下面的顺序试：
 
-1. 打开 **「系统设置 → 隐私与安全性」**，往下找到关于 EchoMate 的那一条，点 **「仍要打开」**，再输入登录密码确认。
-2. 旧版 macOS 上也可以：在「应用程序」里**右键点 EchoMate →「打开」**，在弹出的对话框里再点「打开」。
-3. 如果提示 **「EchoMate 已损坏，无法打开」**（**待确认会不会出现**）：最后的办法是打开「终端」，运行下面这条命令，再重新打开 EchoMate。
+1. 打开 **「系统设置 → 隐私与安全性」**，往下找到关于 Rami 的那一条，点 **「仍要打开」**，再输入登录密码确认。
+2. 旧版 macOS 上也可以：在「应用程序」里**右键点 Rami →「打开」**，在弹出的对话框里再点「打开」。
+3. 如果提示 **「Rami 已损坏，无法打开」**（**待确认会不会出现**）：最后的办法是打开「终端」，运行下面这条命令，再重新打开 Rami。
    **只对你信任来源的 App 这样做**——它会去掉系统给下载文件加的「来自互联网」标记，让系统不再拦它。
 
    ```zsh
-   xattr -dr com.apple.quarantine /Applications/EchoMate.app
+   xattr -dr com.apple.quarantine /Applications/Rami.app
    ```
 
 放行一次之后，以后再打开同一个版本就不会再拦。换新版本时可能要再放行一次。
@@ -81,13 +86,13 @@ EchoMate 没有 Apple 开发者证书（是 ad-hoc 签名），所以第一次�
 如果弹出**钥匙串授权框**（里面提到 `youtube-shadow-reading Safe Storage`），输入这台 Mac 的登录密码，点 **「始终允许」**（不要点「允许」，那只放行这一次）。
 
 - 可能会**连着弹几次**，每次都这样点；点完之后不会再问。
-- EchoMate 用这一条钥匙串来加密保存你的 API key。点了「拒绝」的话，AI 解词和补标点会提示没有配置 key，其他功能照常能用。
+- Rami 用这一条钥匙串来加密保存你的 API key。点了「拒绝」的话，AI 解词和补标点会提示没有配置 key，其他功能照常能用。
 - 不要在「钥匙串访问」里删掉 `youtube-shadow-reading Safe Storage`，否则之前存下的 key 就解不开了，要重新填。
 
 ### 装好之后
 
-- **只从「应用程序」（或程序坞）打开 EchoMate。**
-- **装完记得推出 dmg**（在访达侧边栏点 dmg 旁边的推出按钮）。dmg 挂着的时候，启动台 / 聚焦搜索里可能会多出一个 EchoMate，容易点错。
+- **只从「应用程序」（或程序坞）打开 Rami。**
+- **装完记得推出 dmg**（在访达侧边栏点 dmg 旁边的推出按钮）。dmg 挂着的时候，启动台 / 聚焦搜索里可能会多出一个 Rami，容易点错。
 - **不填 API key 也能用**：离线词典查词、跟读、录音、生词本、复习、打卡都不需要 key；只有 AI 解词和自动字幕补标点要 key（见「API key 与费用」）。
 - **数据只存在本机**：只有 AI 解词、自动字幕补标点时，才会把相关文本发给你自己配置的 AI 服务商（见「隐私」）。
 
@@ -101,14 +106,14 @@ EchoMate 没有 Apple 开发者证书（是 ad-hoc 签名），所以第一次�
 
 **yt-dlp 太旧、抓不到新视频的字幕时**：目前界面上还没有更新按钮（提示里写的 `npm run fetch:ytdlp` 是给开发者用的，装好的应用里用不了）。办法是：
 
-1. 完全退出 EchoMate（⌘Q）；
+1. 完全退出 Rami（⌘Q）；
 2. 只删掉这一个文件，别的都不要动：
    `~/Library/Application Support/youtube-shadow-reading/bin/yt-dlp`
-3. 重新打开 EchoMate，加载一个新视频，它就会重新下载最新版（需要联网）。
+3. 重新打开 Rami，加载一个新视频，它就会重新下载最新版（需要联网）。
 
 ## API key 与费用
 
-EchoMate 本身免费，没有订阅。**AI 解词**和**自动字幕补标点**（YouTube 自动生成的字幕没有标点，配了 key 才会自动补上）这两项要用你自己的 LLM API key（BYOK），费用由你的服务商按用量收取；不配 key 时，跟读、离线词典、生词本、复习、录音、打卡都能正常用。
+Rami 本身免费，没有订阅。**AI 解词**和**自动字幕补标点**（YouTube 自动生成的字幕没有标点，配了 key 才会自动补上）这两项要用你自己的 LLM API key（BYOK），费用由你的服务商按用量收取；不配 key 时，跟读、离线词典、生词本、复习、录音、打卡都能正常用。
 
 - 在设置页填写：服务商类型、接口地址、模型名、API key。
   - 支持 **OpenAI 兼容接口**，设置页有一键预设：OpenAI、DeepSeek、通义千问、Kimi；
@@ -122,14 +127,14 @@ EchoMate 本身免费，没有订阅。**AI 解词**和**自动字幕补标点**
 ## 隐私：数据只存在本机
 
 - 你的视频库、字幕、生词本、复习进度、学习时长、录音，都存在本机的
-  `~/Library/Application Support/youtube-shadow-reading/` 里。EchoMate 没有自己的服务器，不收集使用数据。
+  `~/Library/Application Support/youtube-shadow-reading/` 里。Rami 没有自己的服务器，不收集使用数据。
 - 会联网的地方：
   - **YouTube**：播放视频，以及用 yt-dlp 从你自己的网络抓字幕；
   - **GitHub**：第一次加载视频时下载 yt-dlp；
   - **你配置的 LLM 服务商**（只在配了 key 之后）：
     - 点「AI 解词」时，发送你选中的词句、它所在的那句字幕和前后各两句、视频标题、你最近收藏的 20 个词，以及设置里的「关于我」（不想发就留空）；
     - 抓到的是没有标点的自动字幕时，会把这个视频的字幕文本发过去补标点。
-- 卸载：把「应用程序」里的 EchoMate 拖进废纸篓；要连数据一起删，再删掉上面那个数据目录（录音、生词本都会没有，删之前想清楚）。
+- 卸载：把「应用程序」里的 Rami 拖进废纸篓；要连数据一起删，再删掉上面那个数据目录（录音、生词本都会没有，删之前想清楚）。
 
 ## 已知限制
 
@@ -185,8 +190,8 @@ npm run shots        # 把每个画面截成图，默认窗口和最小窗口各
 ## 免责声明
 
 - 本项目是个人学习用的工具，**建议仅用于个人学习、非商业用途**（这是建议，不是许可证限制；许可证见下文）。
-- EchoMate 与 YouTube、Google、OpenAI、Anthropic 以及其他任何 AI 服务商**均无关联**，也未获得它们的认可或赞助。
-- 使用时请遵守 YouTube 的服务条款和所在地的法律法规；视频和字幕的版权归原作者所有，EchoMate 只在你本机播放视频、读取字幕，不下载视频。
+- Rami 与 YouTube、Google、OpenAI、Anthropic 以及其他任何 AI 服务商**均无关联**，也未获得它们的认可或赞助。
+- 使用时请遵守 YouTube 的服务条款和所在地的法律法规；视频和字幕的版权归原作者所有，Rami 只在你本机播放视频、读取字幕，不下载视频。
 - AI 生成的讲解可能有错误；词典释义也可能不适合具体语境。
 - 软件按「现状」提供，不作任何担保（见 MIT 许可证）。
 

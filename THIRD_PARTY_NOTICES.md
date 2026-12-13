@@ -1,8 +1,8 @@
 # 第三方组件与许可证（Third-Party Notices）
 
-EchoMate 本身以 [MIT 许可证](LICENSE) 发布。它用到了下面这些第三方组件，各自的版权归原作者所有，按各自的许可证使用。
+Rami: Repeat after me（简称 Rami）本身以 [MIT 许可证](LICENSE) 发布。它用到了下面这些第三方组件，各自的版权归原作者所有，按各自的许可证使用。
 
-这份清单最初对应 **EchoMate 2.1.0**，由开发机上的 `node_modules` 整理而成（2026-12-05）。
+这份清单最初对应 **2.1.0**（当时应用还叫 EchoMate），由开发机上的 `node_modules` 整理而成（2026-12-05）。
 
 2026-12-09 按 v2.2 的依赖更新：「自动跟读」（本机语音检测）整个去掉了，`@ricky0123/vad-web`、Silero VAD 模型、onnxruntime-web 以及它们带进来的依赖（protobuf.js、flatbuffers、long 等）**不再随安装包分发**，已从清单里删去；只为它们存在的 ISC、BSD 3-Clause、Apache 2.0 三节许可证原文也一并删去。现在的生产依赖以 `package-lock.json` 为准。
 
@@ -27,7 +27,7 @@ EchoMate 本身以 [MIT 许可证](LICENSE) 发布。它用到了下面这些第
   - Copyright (c) Electron contributors
   - Copyright (c) 2013-2020 GitHub Inc.
 - Electron 内含 Chromium、Node.js、V8、FFmpeg 等大量组件，它们的许可证汇总在 Electron 官方发布包根目录的 **`LICENSES.chromium.html`** 里（对应版本的 `electron-v44.3.0-darwin-arm64.zip`，在 <https://github.com/electron/electron/releases> 下载；装好 `electron` npm 包后也在 `node_modules/electron/dist/LICENSES.chromium.html`）。
-- ⚠️ 说明：EchoMate 2.1.0 的 `.app` 里**没有**附带 Electron 的 `LICENSE` 和 `LICENSES.chromium.html`（打包工具在 macOS 上默认不带）。计划在下一次打包时把这两个文件放进 `.app`；在那之前，以本文件和上面的出处为准。
+- ⚠️ 说明：2.1.0（EchoMate）的 `.app` 里**没有**附带 Electron 的 `LICENSE` 和 `LICENSES.chromium.html`（打包工具在 macOS 上默认不带）。计划在下一次打包时把这两个文件放进 `.app`；在那之前，以本文件和上面的出处为准。
 
 ### 1.2 npm 生产依赖（32 个）
 

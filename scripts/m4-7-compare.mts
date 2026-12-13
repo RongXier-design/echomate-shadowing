@@ -568,7 +568,7 @@ async function main(): Promise<void> {
 
   const built = buildAll()
 
-  console.log(`\nEchoMate M4-7 模型对比（TDD §7.4a）`)
+  console.log(`\nRami M4-7 模型对比（TDD §7.4a）`)
   console.log(`  地址        ${BASE_URL}`)
   console.log(`  模型        ${models.join(', ')}`)
   console.log(`  用例        ${built.length} 个 · max_tokens ${EXPLAIN_MAX_TOKENS} · PROMPT_VERSION ${PROMPT_VERSION}`)

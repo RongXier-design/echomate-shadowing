@@ -62,7 +62,7 @@ if (read('hasAlpha') !== 'yes') {
   process.exit(1)
 }
 
-const work = mkdtempSync(join(tmpdir(), 'echomate-iconset-'))
+const work = mkdtempSync(join(tmpdir(), 'rami-iconset-'))
 const iconset = join(work, 'icon.iconset')
 try {
   execFileSync('mkdir', ['-p', iconset])

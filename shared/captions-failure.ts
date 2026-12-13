@@ -64,7 +64,7 @@ const COPY: Partial<Record<AppErrorCode, CaptionsFailureCopy>> = {
   */
   YTDLP_OUTDATED: {
     title: '字幕工具太旧，抓不到这个视频的字幕',
-    body: `重新打开 EchoMate 会再更新一次字幕工具，之后再试。${CACHED_OK}`,
+    body: `重新打开 Rami 会再更新一次字幕工具，之后再试。${CACHED_OK}`,
     action: 'retry',
     detail: false,
   },

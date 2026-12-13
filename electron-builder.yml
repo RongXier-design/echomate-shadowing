@@ -1,6 +1,9 @@
 appId: com.xixi.shadowreading
 # ─────────────────────────────────────────────────────────────────────
-# 应用名（v2-M5 §7.1 第 8 条：影子跟读 → EchoMate）。
+# 应用名（v2-M5 §7.1 第 8 条：影子跟读 → EchoMate；2026-12-13 ADR-9：EchoMate → Rami）。
+#
+# 这里只能放短名 Rami，不能放全称「Rami: Repeat after me」：它会成为 bundle 的文件名（Rami.app），
+# 而 macOS 的文件名里不能有冒号（访达会显示成斜杠、命令行里是另一个字符）。全称只用在界面文案里。
 #
 # 这里只写 `CFBundleName`，也就是用户在访达 / Dock / 授权弹窗里看到的名字。
 # **应用的身份不在这里**，在 package.json 的 name 和上面那条 appId：
@@ -12,7 +15,7 @@ appId: com.xixi.shadowreading
 # productName **优先于** name，加了它上面两样会同时改变，表现是
 # 「API key 要重填」+「视频库 / 生词本 / 学习时长 / 录音全没了」。
 # 三组守卫用例钉着这件事，见 tests/unit/app-identity.test.ts 的文件头。
-productName: EchoMate
+productName: Rami
 directories:
   output: dist
   buildResources: build
@@ -234,7 +237,7 @@ mac:
     #
     # ⚠️ 改完**必须重新打包**才会进 Info.plist（M6）——dev 下看不出任何区别，
     # 而真机上用户看到的是旧文案。
-    # ⚠️ **v2-M5 把开头的应用名换成了 EchoMate（2026-10-21，§7.1 第 8 条）。**
+    # ⚠️ **v2-M5 把开头的应用名换成了 EchoMate（2026-10-21，§7.1 第 8 条），2026-12-13 又换成 Rami（ADR-9）。**
     # 后半句「只在本机处理与保存，不会上传」是 M4 定的措辞，一个字都没动。
     # ⚠️ **v2.2 改了前半句。** 自动跟读（听到你读完自动继续）删掉了，
     # 麦克风现在只有一个用途：你在跟读时按下「开始录音」，把这一句录下来供回听。
@@ -244,9 +247,9 @@ mac:
     # ⚠️ **v2.3 自动跟读加回来了（可选、默认关）**，麦克风又多了一个用途：
     # 开着自动跟读时，停在句末会听你有没有开口、读完没有，读完自动录下并继续。
     # 后半句「只在本机处理与保存，不会上传」仍然一个字不动。
-    NSMicrophoneUsageDescription: EchoMate 需要使用麦克风，在你跟读时把这一句录下来，供你回听、和原声对比；开启「自动跟读」后还会用它判断你这一句读完没有，从而自动继续播放。音频只在本机处理与保存，不会上传。
+    NSMicrophoneUsageDescription: Rami 需要使用麦克风，在你跟读时把这一句录下来，供你回听、和原声对比；开启「自动跟读」后还会用它判断你这一句读完没有，从而自动继续播放。音频只在本机处理与保存，不会上传。
 
 dmg:
   # 产物名用 ASCII：中文文件名在终端里补全、在 scp/邮件里传都容易出岔子。
-  # 改名之后 productName 本身就是 ASCII 了，这条跟着叫 EchoMate（v2-M5）。
-  artifactName: EchoMate-${version}-${arch}.${ext}
+  # 改名之后 productName 本身就是 ASCII 了，这条跟着 productName 走（v2-M5 叫 EchoMate，2026-12-13 起叫 Rami）。
+  artifactName: Rami-${version}-${arch}.${ext}

@@ -170,7 +170,7 @@ test.describe('第一次启动', () => {
     await expect(cover(window).locator('ol li')).toHaveText([
       '打开「系统设置」',
       '进入「隐私与安全性」›「麦克风」',
-      '打开 EchoMate 右边的开关',
+      '打开 Rami 右边的开关',
     ])
     await expect(window.getByTestId('onboarding-next')).toHaveText('先不录音，上手试一次')
 

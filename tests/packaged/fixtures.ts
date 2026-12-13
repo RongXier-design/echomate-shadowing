@@ -42,7 +42,7 @@ export const CAPTIONS_FIXTURE = join(ROOT, 'tests', 'fixtures', 'stanford-en.jso
 export const PUNCTUATED_CAPTIONS_FIXTURE = join(ROOT, 'tests', 'fixtures', 'punctuated-en.json3')
 
 /**
- * 找出打好的 .app。不写死名字：`productName` 以后可能改（v2-M5 就改了一次）。
+ * 找出打好的 .app。不写死名字：`productName` 以后可能改（v2-M5 改成 EchoMate，2026-12-13 又改成 Rami）。
  *
  * ⚠️ **同一个目录里出现两个 .app 必须当场报错，不能挑一个用**（v2-M5 加的）。
  * 改名那次踩到了：`productName` 从「影子跟读」改成 EchoMate 之后重新打包，

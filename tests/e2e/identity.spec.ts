@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { test, expect } from './fixtures'
 
 /**
- * 应用身份的**运行时**守卫（开发版那一半）。v2-M5 §7.1 第 8 条「改名 EchoMate」的配套。
+ * 应用身份的**运行时**守卫（开发版那一半）。v2-M5 §7.1 第 8 条「改名 EchoMate」的配套（2026-12-13 又改名 Rami，ADR-9）。
  *
  * `tests/unit/app-identity.test.ts` 只认文件内容（package.json 里有没有
  * `productName`）。这一条进一步问 Electron 本人：**你叫什么名字、

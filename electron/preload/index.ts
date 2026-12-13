@@ -301,7 +301,7 @@ const api = {
       ['study:suspend', () => fn('suspend')],
       ['study:resume', () => fn('resume')],
       ['study:quit', () => fn('quit')],
-      // v2.3：EchoMate 不再是当前在用的应用 / 又回来了（主进程看窗口焦点，见 study-lifecycle.ts）
+      // v2.3：Rami 不再是当前在用的应用 / 又回来了（主进程看窗口焦点，见 study-lifecycle.ts）
       ['study:away', () => fn('away')],
       ['study:back', () => fn('back')],
     ]

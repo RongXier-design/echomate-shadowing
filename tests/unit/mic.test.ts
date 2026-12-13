@@ -16,7 +16,7 @@ describe('micFailureCopy', () => {
   it('没有权限：和设计稿一字不差', () => {
     expect(micFailureCopy('permission')).toEqual({
       title: '没有麦克风权限，这一句没法录',
-      body: '到「系统设置 › 隐私与安全性 › 麦克风」里打开 EchoMate 的开关。跟读不受影响。',
+      body: '到「系统设置 › 隐私与安全性 › 麦克风」里打开 Rami 的开关。跟读不受影响。',
     })
   })
 

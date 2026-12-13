@@ -124,9 +124,9 @@ describe('explainKeyOf —— 折叠规则', () => {
   })
 
   it('原型归一后和自己一样 → 不当成折叠', () => {
-    const dict = resolver([], { echomate: [{ word: 'EchoMate', kind: 's' }] })
-    const r = explainKeyOf('echomate', 'word', dict)
-    expect(r.key).toBe('echomate')
+    const dict = resolver([], { rami: [{ word: 'Rami', kind: 's' }] })
+    const r = explainKeyOf('rami', 'word', dict)
+    expect(r.key).toBe('rami')
     expect(r.folded).toBeNull()
   })
 })

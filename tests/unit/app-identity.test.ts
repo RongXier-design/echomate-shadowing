@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * 应用身份的守卫（v2-M5 §7.1 第 8 条「改名 EchoMate」的配套）。
+ * 应用身份的守卫（v2-M5 §7.1 第 8 条「改名 EchoMate」的配套；2026-12-13 ADR-9 又改名 Rami，同样只改看得见的名字）。
  *
  * 改名只改"看得见的名字"。**身份不能跟着动**，而这件事很容易在某次
  * "顺手统一一下名字"里被破坏，破坏之后的表现是用户视角的数据丢失：
@@ -28,7 +28,7 @@ import { describe, expect, it } from 'vitest'
  * 真正的运行时行为由另外两条守着：
  *   · 开发版 `tests/e2e/identity.spec.ts`      —— app.getName() / userData 的算法
  *   · 打包版 `tests/packaged/packaging.spec.ts` —— asar 里那份生成出来的
- *     package.json、以及 CFBundleName 确实改成了 EchoMate
+ *     package.json、以及 CFBundleName 确实改成了 Rami
  * 开发版那条验不到 electron-builder 的行为（dev 下根本没有 asar），
  * 所以三条缺一不可。
  */
@@ -39,7 +39,7 @@ const ROOT = resolve(import.meta.dirname, '../..')
 const APP_NAME = 'youtube-shadow-reading'
 const APP_ID = 'com.xixi.shadowreading'
 /** 看得见的名字。改名的目标值 */
-const PRODUCT_NAME = 'EchoMate'
+const PRODUCT_NAME = 'Rami'
 
 const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as Record<
   string,
@@ -86,7 +86,7 @@ describe('应用身份不随改名变动', () => {
     expect(topLevelScalar('appId')).toBe(APP_ID)
   })
 
-  it('electron-builder 的 productName 是 EchoMate', () => {
+  it('electron-builder 的 productName 是 Rami', () => {
     expect(topLevelScalar('productName')).toBe(PRODUCT_NAME)
   })
 })
@@ -128,7 +128,7 @@ describe('麦克风授权文案', () => {
   /**
    * 只看**值**，注释不算。
    *
-   * 文件头那段注释特意留着「影子跟读 → EchoMate」，说明这次改名改了什么；
+   * 文件头那段注释特意留着「影子跟读 → EchoMate」「EchoMate → Rami」，说明历次改名改了什么；
    * 把注释一起禁掉的话，这条就变成"不许记录历史"，而它想拦的是
    * "某个值漏改了"——比如 artifactName 或者 Helper 的名字还挂着旧名。
    */
@@ -139,5 +139,6 @@ describe('麦克风授权文案', () => {
       .join('\n')
 
     expect(values, '某个配置值还挂着旧应用名，漏改了').not.toContain('影子跟读')
+    expect(values, '某个配置值还挂着旧应用名 EchoMate，漏改了').not.toContain('EchoMate')
   })
 })

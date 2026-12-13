@@ -31,27 +31,27 @@ const find = (items: Item[], label: string): Item => {
 
 describe('菜单栏模板', () => {
   it('五个菜单，全部中文', () => {
-    expect(build(false).map((m) => m.label)).toEqual(['EchoMate', '编辑', '显示', '窗口', '帮助'])
+    expect(build(false).map((m) => m.label)).toEqual(['Rami', '编辑', '显示', '窗口', '帮助'])
   })
 
   it('应用菜单：关于、设置…、登录 YouTube…、隐藏三项、退出，按设计的顺序和分隔', () => {
     const app = sub(build(true)[0])
     expect(labels(app)).toEqual([
-      '关于 EchoMate',
+      '关于 Rami',
       '—',
       '设置…',
       '登录 YouTube…',
       '—',
-      '隐藏 EchoMate',
+      '隐藏 Rami',
       '隐藏其他',
       '全部显示',
       '—',
-      '退出 EchoMate',
+      '退出 Rami',
     ])
     expect(app[0].role).toBe('about')
-    expect(find([build(true)[0]], '隐藏 EchoMate').accelerator).toBe('Command+H')
+    expect(find([build(true)[0]], '隐藏 Rami').accelerator).toBe('Command+H')
     expect(find([build(true)[0]], '隐藏其他').accelerator).toBe('Command+Alt+H')
-    expect(find([build(true)[0]], '退出 EchoMate').role).toBe('quit')
+    expect(find([build(true)[0]], '退出 Rami').role).toBe('quit')
   })
 
   it('设置… 绑在 ⌘, 上，点了把 open-settings 交给界面', () => {
@@ -124,7 +124,7 @@ describe('菜单栏模板', () => {
     for (const m of build(false)) {
       for (const i of sub(m)) {
         if (i.type === 'separator') continue
-        expect(i.label, `${String(i.role)} 没写 label`).toMatch(/[一-鿿]|EchoMate/)
+        expect(i.label, `${String(i.role)} 没写 label`).toMatch(/[一-鿿]|Rami/)
       }
     }
   })

@@ -2,7 +2,7 @@ import { useSpeechStore } from '../../store/speech'
 import { SettingRow } from './SettingRow'
 
 /** 点语音名时读的那一句。够短，又带得出这个语音的口音和语速 */
-const SAMPLE = 'This is the voice EchoMate reads with.'
+const SAMPLE = 'This is the voice Rami reads with.'
 
 /**
  * 朗读语音（v2.1-M2-5，TDD §5.4）。

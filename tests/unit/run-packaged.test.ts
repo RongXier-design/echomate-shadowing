@@ -168,27 +168,27 @@ describe('闸 4：dist/mac*/ 下恰好一个 .app', () => {
 
   it('mac/ 和 mac-arm64/ 各一个 → 拒绝（合计算，不是逐个目录找到就用）', () => {
     const dist = join(base, 'dist')
-    fakeApp(dist, 'mac-arm64', 'EchoMate', join(base, 'l'))
-    fakeApp(dist, 'mac', 'EchoMate', join(base, 'l'))
+    fakeApp(dist, 'mac-arm64', 'Rami', join(base, 'l'))
+    fakeApp(dist, 'mac', 'Rami', join(base, 'l'))
     expect(() => findSingleApp(dist)).toThrow('现在有 2 个')
   })
 
   it('同一个目录里两个（改过 productName 没清旧包）→ 拒绝', () => {
     const dist = join(base, 'dist')
-    fakeApp(dist, 'mac-arm64', 'EchoMate', join(base, 'l'))
+    fakeApp(dist, 'mac-arm64', 'Rami', join(base, 'l'))
     fakeApp(dist, 'mac-arm64', 'Shadow Reading', join(base, 'l'))
     expect(() => findSingleApp(dist)).toThrow('现在有 2 个')
   })
 
   it('.app 里没有可执行文件 → 拒绝', () => {
-    mkdirSync(join(base, 'dist', 'mac-arm64', 'EchoMate.app', 'Contents', 'MacOS'), { recursive: true })
+    mkdirSync(join(base, 'dist', 'mac-arm64', 'Rami.app', 'Contents', 'MacOS'), { recursive: true })
     expect(() => findSingleApp(join(base, 'dist'))).toThrow('找不到可执行文件')
   })
 
   it('恰好一个 → 返回它（dmg 等别的文件不算）', () => {
     const dist = join(base, 'dist')
-    const exe = fakeApp(dist, 'mac-arm64', 'EchoMate', join(base, 'l'))
-    writeFileSync(join(dist, 'EchoMate-2.1.0-arm64.dmg'), '')
+    const exe = fakeApp(dist, 'mac-arm64', 'Rami', join(base, 'l'))
+    writeFileSync(join(dist, 'Rami-2.1.0-arm64.dmg'), '')
     expect(findSingleApp(dist).executable).toBe(exe)
   })
 })
@@ -216,7 +216,7 @@ describe('闸 5：环境变量', () => {
 
   it('打印的那几行：带补充 A 那句话、目录、可执行文件、联网与否', () => {
     const lines = describeLaunch({
-      executable: '/d/EchoMate',
+      executable: '/d/Rami',
       userData: '/tmp/a/b',
       env: { SHADOW_USER_DATA: '/tmp/a/b' },
       dryRun: true,
@@ -224,7 +224,7 @@ describe('闸 5：环境变量', () => {
     expect(lines).toContain(PACKAGED_WARNING)
     expect(PACKAGED_WARNING).toContain('不许直接双击打开')
     expect(lines).toContain('/tmp/a/b')
-    expect(lines).toContain('/d/EchoMate')
+    expect(lines).toContain('/d/Rami')
     expect(lines).toContain('会联网')
     // 离线的办法指向关 Wi-Fi，不再引导人去加 --offline（#73）
     expect(lines).toContain('关 Wi-Fi')
@@ -258,7 +258,7 @@ function setup(): Ctx {
   mkdirSync(home, { recursive: true })
   const dist = join(base, 'dist')
   const launched = join(base, 'launched-env.txt')
-  const exe = fakeApp(dist, 'mac-arm64', 'EchoMate', launched)
+  const exe = fakeApp(dist, 'mac-arm64', 'Rami', launched)
   return { home, dist, exe, launched, ok: join(base, 'user data', 'run1') }
 }
 
@@ -346,7 +346,7 @@ describe('run-packaged.mjs 的命令行接线', () => {
 
   it('dist 下两个 .app → exit 1，没启动', () => {
     const ctx = setup()
-    fakeApp(ctx.dist, 'mac', 'EchoMate', ctx.launched)
+    fakeApp(ctx.dist, 'mac', 'Rami', ctx.launched)
     const r = run(ctx, ['--dir', ctx.ok, '--dry-run'])
     expect(r.status).toBe(1)
     expect(r.stderr).toContain('恰好一个 .app')
