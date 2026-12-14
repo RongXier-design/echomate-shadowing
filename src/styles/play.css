@@ -165,6 +165,14 @@
   gap: 18px;
 }
 
+/*
+  首屏左上角的「开始」：比别处的 .ep-label（11px）大两号（2026-12-14 用户要求）。
+  只改这一个，「最近练过」「从这些开始」等别的小标题仍是 11px。
+*/
+.ep-start-label {
+  font-size: 13px;
+}
+
 .ep-start-title {
   margin: 0;
   font-family: var(--serif);
