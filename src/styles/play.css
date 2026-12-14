@@ -375,7 +375,12 @@
   flex-direction: column;
   gap: 18px;
   padding-top: 14px;
-  border-top: 1px solid var(--text);
+  /*
+    和上面两栏的分隔线（2026-12-14 用户要求：原来 1px 纯墨色太显眼）。
+    0.5px 在 Retina 屏上是一根物理像素的细线；颜色是墨色的 35%，比每行之间的 --line 深一点，
+    仍看得出是「分区」的线，但不再压过内容。
+  */
+  border-top: 0.5px solid rgb(18 18 18 / 0.35);
 }
 
 .ep-starters-head {

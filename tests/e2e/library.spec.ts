@@ -741,6 +741,15 @@ test.describe('最近练过：固定四行高（2026-12-14）', () => {
 })
 
 test.describe('从这些开始', () => {
+  test('和上面两栏的分隔线是半透明的细线，不是 1px 纯黑', async ({ window }) => {
+    const border = await window.getByTestId('starter-videos').evaluate((el) => {
+      const s = getComputedStyle(el)
+      return { width: parseFloat(s.borderTopWidth), color: s.borderTopColor }
+    })
+    expect(border.width).toBeLessThan(1)
+    expect(border.color).toBe('rgba(18, 18, 18, 0.35)')
+  })
+
   test('三组（入门 / 进阶 / 挑战），每组两张卡片：标题 + 「N 分钟 · 人工字幕」', async ({
     window,
   }) => {
