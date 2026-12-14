@@ -19,8 +19,8 @@ import {
  * 「最近练过」就是原来播放页左侧那一列视频库（v2-M2 §4A.5）搬到了首屏：
  * 数据、从缓存打开、删除确认都是原来那一套，所以这一组里和它们有关的用例
  * 是从视频库那一组改写过来的。去掉的只有随那一列一起消失的东西
- * （勾选 + 删除所选、当前项高亮）。2026-12-14 起列表区固定三行高，
- * 标题最多两行（悬停看全名），超过三个用「更多 / 收起」，见「最近练过：固定三行高」那一组。
+ * （勾选 + 删除所选、当前项高亮）。2026-12-14 起列表区固定四行高，
+ * 标题最多两行（悬停看全名），超过四个用「更多 / 收起」，见「最近练过：固定四行高」那一组。
  *
  * 全部离线：字幕、播放器、LLM、词典都是替身，列表本身是纯本地查询。
  * `videos:list` / `videos:remove` 的 IPC 契约在 videos.spec.ts。
@@ -56,7 +56,7 @@ function videoCount(userDataDir: string): number {
   )
 }
 
-/** 界面上**看得见的**列表顺序（超过三个时先点「更多」展开，读全部） */
+/** 界面上**看得见的**列表顺序（超过四个时先点「更多」展开，读全部） */
 async function shownOrder(page: Page): Promise<string[]> {
   await goHome(page)
   const more = page.getByTestId('recent-more')
@@ -585,13 +585,13 @@ async function recentLayout(page: Page) {
   })
 }
 
-test.describe('最近练过：固定三行高（2026-12-14）', () => {
-  test('0、1、3、5 个视频时列表区一样高，下面「从这些开始」一动不动', async ({ window, userDataDir }) => {
+test.describe('最近练过：固定四行高（2026-12-14）', () => {
+  test('0、1、4、6 个视频时列表区一样高，下面「从这些开始」一动不动', async ({ window, userDataDir }) => {
     await expect(window.locator('[data-testid="recent-videos"][data-status="ready"]')).toBeVisible()
     const empty = await recentLayout(window)
-    expect(empty.boxHeight, '列表区应是三行（3 × 90px）').toBe(270)
+    expect(empty.boxHeight, '列表区应是四行（4 × 90px）').toBe(360)
 
-    for (const add of [1, 2, 2]) {
+    for (const add of [1, 3, 2]) {
       await seedVideos(window, userDataDir, add)
       const now = await recentLayout(window)
       expect(now.boxTop).toBe(empty.boxTop)
@@ -600,7 +600,7 @@ test.describe('最近练过：固定三行高（2026-12-14）', () => {
       expect(now.startersTop, '「从这些开始」被列表顶下去了').toBe(empty.startersTop)
       expect(now.sectionWidth).toBe(empty.sectionWidth)
     }
-    await expect(window.getByTestId('library-item')).toHaveCount(3)
+    await expect(window.getByTestId('library-item')).toHaveCount(4)
     // 「更多」那一行顶上的线和每一行的线一样长（列表区为了放滚动条向右伸出了一截，线不能跟着伸）
     const lines = await window.evaluate(() => {
       const row = document.querySelector('[data-testid="library-item"]')!.getBoundingClientRect()
@@ -608,7 +608,7 @@ test.describe('最近练过：固定三行高（2026-12-14）', () => {
       return { row: [Math.round(row.left), Math.round(row.right)], more: [Math.round(more.left), Math.round(more.right)] }
     })
     expect(lines.more).toEqual(lines.row)
-    expect(await shoot(window, 'recent-five-collapsed')).toBeTruthy()
+    expect(await shoot(window, 'recent-six-collapsed')).toBeTruthy()
   })
 
   test('0 个：列表区里写着「还没有视频，快来学习吧😊」，没有「更多」', async ({ window }) => {
@@ -623,45 +623,45 @@ test.describe('最近练过：固定三行高（2026-12-14）', () => {
     await expect(window.getByTestId('recent-more')).toHaveCount(0)
   })
 
-  test('三个以内没有「更多」；第四个进来，「更多」出现在第三行下面，只显示前三个', async ({
+  test('四个以内没有「更多」；第五个进来，「更多」出现在第四行下面，只显示前四个', async ({
     window,
     userDataDir,
   }) => {
-    await seedVideos(window, userDataDir, 3)
-    await expect(window.getByTestId('library-item')).toHaveCount(3)
+    await seedVideos(window, userDataDir, 4)
+    await expect(window.getByTestId('library-item')).toHaveCount(4)
     await expect(window.getByTestId('recent-more')).toHaveCount(0)
 
     await seedVideos(window, userDataDir, 1)
     const more = window.getByTestId('recent-more')
     await expect(more).toHaveText('更多')
     await expect(more).toHaveAttribute('aria-expanded', 'false')
-    // 只渲染最新的三个
-    await expect(window.getByTestId('library-item')).toHaveCount(3)
-    await expect(window.getByTestId('library-item').first()).toHaveAttribute('data-video-id', 'seedvid0003')
+    // 只渲染最新的四个
+    await expect(window.getByTestId('library-item')).toHaveCount(4)
+    await expect(window.getByTestId('library-item').first()).toHaveAttribute('data-video-id', 'seedvid0004')
 
     const pos = await window.evaluate(() => {
       const items = [...document.querySelectorAll('[data-testid="library-item"]')]
-      const third = items[2].getBoundingClientRect()
+      const fourth = items[3].getBoundingClientRect()
       const more = document.querySelector('[data-testid="recent-more"]')!.getBoundingClientRect()
-      return { thirdBottom: third.bottom, moreTop: more.top }
+      return { fourthBottom: fourth.bottom, moreTop: more.top }
     })
-    expect(pos.moreTop).toBeGreaterThanOrEqual(pos.thirdBottom)
+    expect(pos.moreTop).toBeGreaterThanOrEqual(pos.fourthBottom)
     // 收起时滚不动
     const l = await recentLayout(window)
     expect(l.scrollable).toBe(false)
     expect(l.overflowY).toBe('hidden')
   })
 
-  test('点「更多」：全部列出、高度不变、出现滚动条能滚到最后一个；文字宽度不变；「收起」回到前三个', async ({
+  test('点「更多」：全部列出、高度不变、出现滚动条能滚到最后一个；文字宽度不变；「收起」回到前四个', async ({
     window,
     userDataDir,
   }) => {
-    await seedVideos(window, userDataDir, 6)
+    await seedVideos(window, userDataDir, 7)
     const before = await recentLayout(window)
     const delBefore = await window.getByTestId('library-remove').first().boundingBox()
 
     await window.getByTestId('recent-more').click()
-    await expect(window.getByTestId('library-item')).toHaveCount(6)
+    await expect(window.getByTestId('library-item')).toHaveCount(7)
     const more = window.getByTestId('recent-more')
     await expect(more).toHaveText('收起')
     await expect(more).toHaveAttribute('aria-expanded', 'true')
@@ -687,35 +687,35 @@ test.describe('最近练过：固定三行高（2026-12-14）', () => {
     })
     expect(inside.inside).toBe(true)
     expect(inside.scrollTop).toBeGreaterThan(0)
-    expect(await shoot(window, 'recent-six-expanded')).toBeTruthy()
+    expect(await shoot(window, 'recent-seven-expanded')).toBeTruthy()
 
     await more.click()
-    await expect(window.getByTestId('library-item')).toHaveCount(3)
+    await expect(window.getByTestId('library-item')).toHaveCount(4)
     await expect(more).toHaveText('更多')
     const collapsed = await recentLayout(window)
     expect(collapsed.scrollable).toBe(false)
     expect(collapsed.boxHeight).toBe(before.boxHeight)
   })
 
-  test('展开后去跟读再回来：又是收起的前三个', async ({ window, userDataDir }) => {
-    await seedVideos(window, userDataDir, 4)
+  test('展开后去跟读再回来：又是收起的前四个', async ({ window, userDataDir }) => {
+    await seedVideos(window, userDataDir, 5)
     await window.getByTestId('recent-more').click()
-    await expect(window.getByTestId('library-item')).toHaveCount(4)
+    await expect(window.getByTestId('library-item')).toHaveCount(5)
 
     await loadFromUrlBar(window, URL_A)
     await goHome(window)
-    await expect(window.getByTestId('library-item')).toHaveCount(3)
+    await expect(window.getByTestId('library-item')).toHaveCount(4)
     await expect(window.getByTestId('recent-more')).toHaveText('更多')
   })
 
-  test('展开时删到只剩三个：自动收起，「更多」消失', async ({ window, userDataDir }) => {
-    await seedVideos(window, userDataDir, 4)
+  test('展开时删到只剩四个：自动收起，「更多」消失', async ({ window, userDataDir }) => {
+    await seedVideos(window, userDataDir, 5)
     await window.getByTestId('recent-more').click()
-    await expect(window.getByTestId('library-item')).toHaveCount(4)
+    await expect(window.getByTestId('library-item')).toHaveCount(5)
 
     await item(window, 'seedvid0001').getByTestId('library-remove').click()
     await window.getByTestId('library-confirm-ok').click()
-    await expect(window.getByTestId('library-item')).toHaveCount(3)
+    await expect(window.getByTestId('library-item')).toHaveCount(4)
     await expect(window.getByTestId('recent-more')).toHaveCount(0)
     expect((await recentLayout(window)).scrollable).toBe(false)
   })

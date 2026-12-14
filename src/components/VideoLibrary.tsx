@@ -28,16 +28,16 @@ function metaOf(item: VideoSummary): { text: string; warn: boolean } {
  *   · 删除从"勾选 + 删除所选"变成每行一个「删除」，确认框问的是这一个视频。
  *
  * **高度固定**（2026-12-14，用户要求）：以前每加一个视频这一栏就长一截，把下面的
- * 「从这些开始」越顶越远。现在列表区永远是三行那么高——0 个、1 个、2 个也一样高，
- * 0 个时在里面写一句「还没有视频」。超过三个时第三行下面出现「更多」：
- *   · 收起时只渲染前三个（不是渲染全部再裁掉——裁掉的行还能被 Tab 走到、被滚轮滚出来）；
+ * 「从这些开始」越顶越远。现在列表区永远是四行那么高（起初定的三行，用户看了嫌矮，改成四行）——
+ * 视频少于四个也一样高，0 个时在里面写一句「还没有视频」。超过四个时第四行下面出现「更多」：
+ *   · 收起时只渲染前四个（不是渲染全部再裁掉——裁掉的行还能被 Tab 走到、被滚轮滚出来）；
  *   · 点「更多」后渲染全部，列表区高度不变，右边出现滚动条；按钮变成「收起」；
- *   · 「更多 / 收起」那一行的位置**一直留着**，三个以内时是空的——
- *     否则第四个视频进来、按钮出现的那一刻，下面的内容又会被推下去一行；
- *   · 离开首页（去跟读了）就收起，下次回来还是前三个；删到三个以内也自动收起。
- * 每行的标题最多两行，超出用省略号、悬停看完整标题，这样三行一样高，不会有半截的行。
+ *   · 「更多 / 收起」那一行的位置**一直留着**，四个以内时是空的——
+ *     否则第五个视频进来、按钮出现的那一刻，下面的内容又会被推下去一行；
+ *   · 离开首页（去跟读了）就收起，下次回来还是前四个；删到四个以内也自动收起。
+ * 每行的标题最多两行，超出用省略号、悬停看完整标题，这样每行一样高，不会有半截的行。
  */
-export const RECENT_VISIBLE = 3
+export const RECENT_VISIBLE = 4
 
 export function RecentVideos({ onOpen, atHome }: { onOpen: (url: string) => void; atHome: boolean }) {
   const status = useVideosStore((s) => s.status)
@@ -51,12 +51,12 @@ export function RecentVideos({ onOpen, atHome }: { onOpen: (url: string) => void
   const cancelRef = useRef<HTMLButtonElement>(null)
 
   const [expanded, setExpanded] = useState(false)
-  // 离开首页就收起：回来时又是前三个，滚动位置也从头开始
+  // 离开首页就收起：回来时又是前四个，滚动位置也从头开始
   useEffect(() => {
     if (!atHome) setExpanded(false)
   }, [atHome])
   const hasMore = items.length > RECENT_VISIBLE
-  // 删到三个以内时 hasMore 变 false，自然就收起了；不用再单独清 expanded
+  // 删到四个以内时 hasMore 变 false，自然就收起了；不用再单独清 expanded
   const open = expanded && hasMore
   const shown = open ? items : items.slice(0, RECENT_VISIBLE)
 
