@@ -145,6 +145,14 @@ export function findSingleApp(dist: string): { appDir: string; executable: strin
       apps.push(join(dist, d, f))
     }
   }
+  if (apps.length === 0) {
+    // npm run dist 打完 dmg 会把 dist/mac*/ 删掉（scripts/dist-clean.ts），所以"一个都没有"是常态，
+    // 不能说成"清掉多余的再来"
+    throw new Error(
+      `${dist}/mac*/ 下没有 .app。npm run dist 打完 dmg 会把它删掉；` +
+        '要直接用 .app，先跑 npm run dist:dir（打包要先问 Xixi，协作规则 4）。',
+    )
+  }
   if (apps.length !== 1) {
     throw new Error(
       `${dist}/mac*/ 下要恰好一个 .app，现在有 ${apps.length} 个` +
