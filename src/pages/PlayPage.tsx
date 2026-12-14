@@ -418,7 +418,9 @@ export function PlayPage() {
       <div className="ep-home" data-testid="home" hidden={!atHome}>
         <div className="ep-home-top">
           <section className="ep-start" aria-label="开始">
-            <span className="ep-label">开始</span>
+            <span className="ep-label ep-start-label" data-testid="start-label">
+              开始
+            </span>
             <h1 className="ep-start-title" data-testid="hero">
               贴一个 YouTube 链接，开始跟读
             </h1>
@@ -458,7 +460,7 @@ export function PlayPage() {
             )}
           </section>
 
-          <RecentVideos onOpen={(target) => void openVideo(target)} />
+          <RecentVideos onOpen={(target) => void openVideo(target)} atHome={atHome} />
         </div>
 
         <StarterVideos onOpen={(target) => void openVideo(target)} />

@@ -165,6 +165,14 @@
   gap: 18px;
 }
 
+/*
+  首屏左上角的「开始」：比别处的 .ep-label（11px）大（2026-12-14 用户要求：先调到 13px 仍嫌小，定为 18px）。
+  只改这一个，「最近练过」「从这些开始」等别的小标题仍是 11px。
+*/
+.ep-start-label {
+  font-size: 18px;
+}
+
 .ep-start-title {
   margin: 0;
   font-family: var(--serif);
@@ -237,12 +245,52 @@
   padding-bottom: 10px;
 }
 
+/*
+  列表区高度固定为四行（见 VideoLibrary.tsx 文件头）。行高是算出来的，改字号要一起改：
+    标题 2 行 × 23px + 间距 2px + 小字 16px + 上下内边距 12px × 2 + 顶线 1px = 89px → 取 90px。
+  每一行都是这个高度（一行标题的也是），所以四行正好填满，不会露出半截。
+
+  滚动条：macOS 默认是"滚动时才出现"的浮层滚动条，用户看不出这里能滚，所以用
+  ::-webkit-scrollbar 换成常显的细条。为了"点开更多"前后文字宽度一点都不变：
+    · scrollbar-gutter: stable —— 收起时也把滚动条那 6px 留着；
+    · 整块向右伸出 14px（margin-right: -14px），再用 padding-right 8px + 6px 滚动条补回来，
+      于是文字的右边缘仍和这一栏的右边缘对齐，滚动条落在栏外的页边距里。
+*/
+.ep-recent-box {
+  --recent-row: 90px;
+  height: calc(var(--recent-row) * 4);
+  margin-right: -14px;
+  padding-right: 8px;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+.ep-recent-box[data-expanded='true'] {
+  overflow-y: auto;
+}
+
+.ep-recent-box::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ep-recent-box::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ep-recent-box::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--muted);
+}
+
 .ep-recent-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
   margin: 0;
-  padding: 12px 0;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .ep-recent-list {
@@ -255,8 +303,25 @@
   display: flex;
   align-items: baseline;
   gap: 16px;
+  height: var(--recent-row);
   padding: 12px 0;
   border-top: 1px solid var(--line);
+}
+
+/*
+  「更多 / 收起」那一行：四个以内时是空的，但高度照留（见 VideoLibrary.tsx）。
+  列表区底下那条线画在这一行的顶上，而不是列表区自己的底边——列表区为了放滚动条
+  向右伸出了 14px，线画在它身上会比上面每行的线长出一截。
+*/
+.ep-recent-more {
+  height: 32px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+}
+
+.ep-recent-more .ep-link {
+  font-size: 13px;
 }
 
 .ep-recent-info {
@@ -269,6 +334,11 @@
 }
 
 .ep-recent-title {
+  /* 最多两行，超出用省略号（全名在 title 属性里，悬停可见） */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   max-width: 100%;
   padding: 0;
   border: none;
@@ -277,7 +347,7 @@
   font-family: var(--serif);
   font-size: 18px;
   font-weight: 400;
-  line-height: 1.3;
+  line-height: 23px;
   text-align: left;
   cursor: pointer;
 }
@@ -294,6 +364,7 @@
 
 .ep-recent-meta {
   font-size: 12px;
+  line-height: 16px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -312,7 +383,12 @@
   flex-direction: column;
   gap: 18px;
   padding-top: 14px;
-  border-top: 1px solid var(--text);
+  /*
+    和上面两栏的分隔线（2026-12-14 用户要求：原来 1px 纯墨色太显眼）。
+    0.5px 在 Retina 屏上是一根物理像素的细线；颜色是墨色的 35%，比每行之间的 --line 深一点，
+    仍看得出是「分区」的线，但不再压过内容。
+  */
+  border-top: 0.5px solid rgb(18 18 18 / 0.35);
 }
 
 .ep-starters-head {
