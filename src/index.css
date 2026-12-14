@@ -11,6 +11,23 @@
     · --accent         只剩"浅蓝填充"一个用途（复习角标、提示条底色）
   以后在这个文件里看到 var(--accent)，先问一句「它是填充还是文字」。
 */
+/*
+  品牌字 Bodoni Moda Bold（2026-12-14，Rami 标志设计稿定的字标字体）。
+  它不是 macOS 自带字体，所以**随应用打包**：只放拉丁字符子集的一个可变字体文件
+  （fontsource 5.3.1 的 latin-opsz，约 45 KB，带 wght + opsz 两根轴），**不联网**。
+  许可证 OFL-1.1，见 THIRD_PARTY_NOTICES.md。
+  用到它的地方都写死 font-variation-settings: 'opsz' 11——字体默认的光学尺寸，设计稿里的字标
+  和图标里的 R 都是这个（衬线较粗、对比适中）。不写的话浏览器会按字号自动选，
+  64px 的启动页会变成衬线细如发丝的展示字形，和设计稿对不上。
+*/
+@font-face {
+  font-family: 'Bodoni Moda';
+  font-style: normal;
+  font-display: block;
+  font-weight: 400 900;
+  src: url('./assets/fonts/BodoniModa-latin-opsz-wght.woff2') format('woff2-variations');
+}
+
 :root {
   color-scheme: light;
   font-family: -apple-system, 'PingFang SC', system-ui, sans-serif;
@@ -70,12 +87,14 @@
       （划词之后的查词气泡）。别的强调一律用墨色，蓝色因此一眼就是"你选的这个"。
     · --serif：英文正文和大标题。全部是 macOS 自带字体，**不打包、不联网**：
       英文走 New York / Iowan / Charter，中文走系统宋体。
-    · --display：报头专用的高对比衬线。
+    · --display：品牌字（报头、启动页、引导页的应用名）专用。2026-12-14 起是随应用打包的
+      Bodoni Moda Bold（见文件顶部 @font-face），后面的 Bodoni 72 / Didot 只是万一字体文件
+      没加载上时的退路。用它的地方字重都写 700。
   */
   --select: #1a56c4;
   --on-select: #ffffff;
   --serif: ui-serif, 'New York', 'Iowan Old Style', Charter, Georgia, 'Songti SC', 'STSong', serif;
-  --display: 'Bodoni 72', Didot, 'Playfair Display', Georgia, 'Songti SC', serif;
+  --display: 'Bodoni Moda', 'Bodoni 72', Didot, 'Playfair Display', Georgia, 'Songti SC', serif;
 }
 
 * {

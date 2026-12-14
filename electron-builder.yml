@@ -199,8 +199,9 @@ mac:
   # `default Electron icon is used`，然后照常产出一个顶着 Electron 默认图标的包。
   # 写死路径，至少让"路径变了"这件事有机会被发现。
   #
-  # icns 由 `npm run icon:icns` 从 build/icon.png 生成（10 个尺寸），**两个都入库**。
-  # 换图标的流程：替换 icon.png → npm run icon:icns → 重新打包。
+  # 2026-12-14 换成 Rami 的 R 标志：源头是矢量的 build/icon.svg，
+  # `npm run icon:png` 渲染出 build/icon.png，`npm run icon:icns` 再生成 icns（10 个尺寸），**三个都入库**。
+  # 换图标的流程：改 icon.svg → npm run icon:png → npm run icon:icns → 重新打包。
   icon: build/icon.icns
   # ─────────────────────────────────────────────────────────────────────
   # 签名。没有 Apple 开发者证书，所以**临时签名（ad-hoc）**。

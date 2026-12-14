@@ -178,7 +178,8 @@ test.describe('启动加载画面', () => {
         }
       })
       expect(m.brandSize).toBe('64px')
-      expect(m.brandWeight).toBe('800')
+      // 品牌字 Bodoni Moda Bold（2026-12-14 起；以前是系统 Bodoni 72 的 800）
+      expect(m.brandWeight).toBe('700')
       expect(Math.abs(m.brandCenter - m.windowCenter)).toBeLessThanOrEqual(1)
       expect(Math.abs(m.barCenter - m.windowCenter)).toBeLessThanOrEqual(1)
       expect(m.barW).toBe(240)

@@ -174,13 +174,24 @@ test('两行报头：今日已练在左、报头居中、设置在右；导航�
   })
   expect(style).toEqual({ top: '1px solid rgb(18, 18, 18)', bottom: '3px double rgb(18, 18, 18)' })
 
-  // 报头用的是报头专用的衬线字体，约 34px
-  const brandFont = await window.getByTestId('app-brand').evaluate((el) => {
+  // 报头用品牌字 Bodoni Moda Bold（随应用打包，见 index.css 顶部的 @font-face），约 34px
+  const brandFont = await window.getByTestId('app-brand').evaluate(async (el) => {
     const s = getComputedStyle(el)
-    return { size: s.fontSize, family: s.fontFamily }
+    await document.fonts.ready
+    return {
+      size: s.fontSize,
+      family: s.fontFamily,
+      weight: s.fontWeight,
+      variation: s.fontVariationSettings,
+      // 只写在 font-family 里不算数：字体文件没加载上会悄悄退回系统的 Bodoni 72
+      loaded: [...document.fonts].some((f) => f.family.replace(/"/g, '') === 'Bodoni Moda' && f.status === 'loaded'),
+    }
   })
   expect(brandFont.size).toBe('34px')
-  expect(brandFont.family).toContain('Bodoni')
+  expect(brandFont.family.startsWith('"Bodoni Moda"')).toBe(true)
+  expect(brandFont.weight).toBe('700')
+  expect(brandFont.variation).toBe('"opsz" 11')
+  expect(brandFont.loaded, '品牌字文件没加载上，报头退回了系统字体').toBe(true)
 })
 
 test('导航：第一个标签叫「跟读」，当前页加粗，别的不加粗；首屏时三项都不加粗', async ({ window }) => {

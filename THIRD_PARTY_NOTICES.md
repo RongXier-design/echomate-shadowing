@@ -10,6 +10,8 @@ Rami: Repeat after me（简称 Rami）本身以 [MIT 许可证](LICENSE) 发布�
 
 2026-12-11 按 v2.3 的依赖更新：「自动跟读」作为可选开关加回来，`@ricky0123/vad-web`、Silero VAD 模型、onnxruntime-web（现在是 1.31.1，v2.1 时是 1.30.0）和它们带进来的依赖重新随安装包分发，已加回第 1.2 节，模型和运行时见第 1.6、1.7 节；BSD 3-Clause、Apache 2.0 的许可证原文加回第 4.5、4.6 节。
 
+2026-12-14：应用的品牌字和图标换成 Rami 的标志设计（ADR-9 改名之后）。品牌字 Bodoni Moda 随安装包分发，见第 1.8 节，SIL Open Font License 1.1 原文见第 4.7 节；第 1.4 节「没有内嵌字体文件」的说法相应改掉。
+
 分四类：
 
 1. **随安装包分发的**：打进 `.app` 里、发给用户的组件；
@@ -82,7 +84,8 @@ MIT / ISC / BSD-3-Clause / Apache-2.0 / Unlicense 的许可证原文见第 4 节
 ### 1.4 应用图标与界面
 
 - 应用图标和界面设计由作者自己制作，随本项目的 MIT 许可证发布。界面里的线条图标除外，见第 1.5 节。
-- 界面只使用系统自带字体（苹方、San Francisco 等），没有内嵌字体文件。
+- 应用图标（`build/icon.svg`，Rami 的 R 标志）由作者自己设计；图标里的浅灰 R 是 Bodoni Moda Bold 的字形，字体许可见第 1.8 节。
+- 界面正文只使用系统自带字体（苹方、San Francisco、New York 等）。唯一内嵌的字体文件是品牌字 Bodoni Moda，见第 1.8 节。
 - 单词和句子的朗读使用 macOS 自带的系统语音，不随应用分发。
 
 ### 1.5 Lucide 图标（界面里的线条图标）
@@ -104,6 +107,12 @@ MIT / ISC / BSD-3-Clause / Apache-2.0 / Unlicense 的许可证原文见第 4 节
 - 来源：<https://github.com/microsoft/onnxruntime>；应用里带的是它的 WebAssembly 运行时（`ort-wasm-simd-threaded.*`）。
 - 许可证：MIT，Copyright (c) Microsoft Corporation（MIT 原文见第 4.1 节）。
 - onnxruntime 自身引用的第三方组件，见上游的 `ThirdPartyNotices.txt`：<https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt>。
+
+### 1.8 Bodoni Moda（品牌字：报头、启动页、引导页的应用名，以及图标里的 R）
+
+- 来源：<https://github.com/indestructible-type/Bodoni>，取自 npm 包 `@fontsource-variable/bodoni-moda` 5.3.1，只用了其中一个文件 `bodoni-moda-latin-opsz-normal.woff2`（拉丁字符子集，可变字体，带 wght 和 opsz 两根轴），在仓库里改名为 `src/assets/fonts/BodoniModa-latin-opsz-wght.woff2`，字形没改。没有装这个 npm 包。
+- 随渲染进程的资源一起打进安装包；不联网加载。
+- 许可证：SIL Open Font License 1.1，`Copyright 2020 The Bodoni Moda Project Authors (https://github.com/indestructible-type/Bodoni)`（原文见第 4.7 节）。
 
 ---
 
@@ -490,4 +499,102 @@ support library is itself covered by the above license.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+```
+
+### 4.7 SIL Open Font License 1.1（Bodoni Moda）
+
+```
+Copyright 2020 The Bodoni Moda Project Authors (https://github.com/indestructible-type/Bodoni) BodoniModa-Italic[opsz,wght].ttf: Copyright 2020 The Bodoni Moda Project Authors (https://github.com/indestructible-type/Bodoni)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
