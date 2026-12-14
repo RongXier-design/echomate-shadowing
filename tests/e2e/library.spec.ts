@@ -155,12 +155,12 @@ test.describe('首屏的三块', () => {
   })
 })
 
-test('首屏左上角的「开始」是 13px，比别的小标题（11px）大两号', async ({ window }) => {
+test('首屏左上角的「开始」是 18px，比别的小标题（11px）大', async ({ window }) => {
   const sizes = await window.evaluate(() => ({
     start: getComputedStyle(document.querySelector('[data-testid="start-label"]')!).fontSize,
     recent: getComputedStyle(document.querySelector('[data-testid="recent-videos"] .ep-label')!).fontSize,
   }))
-  expect(sizes).toEqual({ start: '13px', recent: '11px' })
+  expect(sizes).toEqual({ start: '18px', recent: '11px' })
 })
 
 test.describe('最近练过', () => {
