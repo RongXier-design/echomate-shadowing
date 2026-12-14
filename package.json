@@ -1,6 +1,6 @@
 {
   "name": "youtube-shadow-reading",
-  "version": "2.1.0",
+  "version": "2.3.0",
   "description": "Rami: Repeat after me：用 YouTube 视频练英语影子跟读的 macOS 桌面应用（离线词典 + 按需 AI 解词，数据只存本机）",
   "license": "MIT",
   "homepage": "https://github.com/RongXier-design/rami-repeat-after-me",
