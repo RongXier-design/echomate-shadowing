@@ -161,9 +161,16 @@ describe('闸 4：dist/mac*/ 下恰好一个 .app', () => {
     expect(() => findSingleApp(join(base, 'dist'))).toThrow('不存在')
   })
 
-  it('一个都没有 → 拒绝', () => {
+  it('一个都没有 → 拒绝，并指向 npm run dist:dir（npm run dist 打完会删掉，不能说成"清掉多余的"）', () => {
     mkdirSync(join(base, 'dist', 'mac-arm64'), { recursive: true })
-    expect(() => findSingleApp(join(base, 'dist'))).toThrow('恰好一个 .app，现在有 0 个')
+    expect(() => findSingleApp(join(base, 'dist'))).toThrow('下没有 .app')
+    expect(() => findSingleApp(join(base, 'dist'))).toThrow('npm run dist:dir')
+  })
+
+  it('dist 里只剩 dmg（npm run dist 打完的样子）→ 同样指向 npm run dist:dir', () => {
+    mkdirSync(join(base, 'dist'), { recursive: true })
+    writeFileSync(join(base, 'dist', 'Rami-2.1.0-arm64.dmg'), '')
+    expect(() => findSingleApp(join(base, 'dist'))).toThrow('npm run dist:dir')
   })
 
   it('mac/ 和 mac-arm64/ 各一个 → 拒绝（合计算，不是逐个目录找到就用）', () => {

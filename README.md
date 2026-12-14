@@ -155,7 +155,8 @@ npm install
 npm run dev:tmp      # 用临时数据目录启动开发版（带测试种子数据，不碰你的真实数据）
 npm test             # 单元测试（离线）
 npm run e2e          # 端到端测试（离线，用替身字幕，不访问 YouTube）
-npm run dist         # 打包出 dmg（在 dist/ 里）
+npm run dist         # 打包出 dmg（在 dist/ 里；打完会删掉 dist 里那份未压缩的 Rami.app）
+npm run dist:dir     # 只打 Rami.app、不打 dmg（打包版测试用它）
 npm run shots        # 把每个画面截成图，默认窗口和最小窗口各一套（在 artifacts/shots/ 里）
 ```
 

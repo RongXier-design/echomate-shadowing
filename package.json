@@ -40,6 +40,7 @@
     "rebuild": "electron-builder install-app-deps",
     "punct:doctor": "electron scripts/punct-doctor.cjs",
     "dist": "npm run build && electron-builder --mac",
+    "postdist": "node scripts/clean-dist-app.mjs",
     "dist:dir": "npm run build && electron-builder --mac --dir",
     "e2e:packaged": "npm run dist:dir && playwright test --config playwright.packaged.config.ts",
     "e2e:packaged:live": "npm run dist:dir && LIVE=1 playwright test --config playwright.packaged.config.ts",
