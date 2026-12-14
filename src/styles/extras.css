@@ -41,7 +41,8 @@
 .ex-splash-brand {
   font-family: var(--display);
   font-size: 64px;
-  font-weight: 800;
+  font-weight: 700;
+  font-variation-settings: 'opsz' 11;
   line-height: 1;
   letter-spacing: 0;
 }

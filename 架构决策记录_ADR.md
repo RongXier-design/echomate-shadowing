@@ -1,7 +1,7 @@
 # 架构决策记录（ADR）— YouTube 影子跟读应用
 
 > 文档性质：架构决策记录（Architecture Decision Record）。记录关键技术选型、依据、已知风险与待决问题，作为后续开发的依据。
-> 最后更新：2026-12-13（新增 ADR-9：产品改名为「Rami: Repeat after me」）；此前 2026-12-11（ADR-4 恢复：v2.3 把自动跟读加回来，可选、默认关）；此前 2026-12-09（ADR-4 废止：v2.2 去掉自动跟读和 VAD）； 2026-12-04（新增 ADR-8：发音只用系统朗读，推翻 v2.1 TDD §5.4 的「A 增强」）、2026-09-15
+> 最后更新：2026-12-14（ADR-9 补记：换上 R 标志和品牌字 Bodoni Moda）；此前 2026-12-13（新增 ADR-9：产品改名为「Rami: Repeat after me」）；此前 2026-12-11（ADR-4 恢复：v2.3 把自动跟读加回来，可选、默认关）；此前 2026-12-09（ADR-4 废止：v2.2 去掉自动跟读和 VAD）； 2026-12-04（新增 ADR-8：发音只用系统朗读，推翻 v2.1 TDD §5.4 的「A 增强」）、2026-09-15
 > 来源：与 AI 的多轮技术讨论。
 > 说明：文中引用的 TDD / BACKLOG 编号是内部设计文档，未公开。
 
@@ -208,6 +208,11 @@ AI 能力用 **BYOK（用户自带 API Key）**，数据用**本地 SQLite**，�
 - `package.json` 的 `name`（`youtube-shadow-reading`）和 `appId`（`com.xixi.shadowreading`）没动，`tests/unit/app-identity.test.ts` 继续钉着；数据目录、钥匙串条目、麦克风授权都接着用。
 - 没改的：git 历史和已发布的 2.1.0（安装包里叫 EchoMate，留作历史）；开发用的本机目录 `~/.echomate-dev`（只有开发脚本用，改了要连本机文件夹一起挪）。
 - 装过 EchoMate 的用户：装好 Rami 后旧的 EchoMate.app 不会自动消失，手动拖进废纸篓即可，数据不受影响（README「以前装过 EchoMate」）。
+
+**标志和品牌字（2026-12-14）**：
+- 照「Rami 标志设计稿 · Bodoni Moda」换上 R 标志（浅灰 Bodoni Moda Bold 的 R，叠一层墨黑断线和圆点，纸白底板）。设计稿只有一张图，图标按它的 4800px 原图逐条量成矢量 `build/icon.svg`，再渲染出 png / icns。
+- 品牌字（顶栏报头、启动页、上手引导里的应用名）从系统的 Bodoni 72 换成 **Bodoni Moda Bold**（opsz 11，和设计稿一致）。它不是 macOS 自带字体，所以随应用打包一个约 45 KB 的拉丁字符子集，OFL-1.1，不联网。正文字体不变。
+- 报头只换字体，没有加 R 标志：标志里的断线在 30px 上下会糊成一团。
 
 ---
 

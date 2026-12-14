@@ -17,6 +17,9 @@
  * ⚠️ `build/icon.icns` **要入库**：别的机器打包时没有它就会静默退回
  * Electron 默认图标——不报错，只是图标不对。
  *
+ * 2026-12-14 起 build/icon.png 本身也是派生物：由 build/icon.svg 经 `npm run icon:png` 渲染出来
+ * （见 scripts/make-icon-png.mjs）。所以换图标改的是 svg，不是直接换这张 png。
+ *
  * 用法：npm run icon:icns
  */
 import { execFileSync } from 'node:child_process'
