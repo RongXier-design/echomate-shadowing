@@ -458,7 +458,7 @@ export function PlayPage() {
             )}
           </section>
 
-          <RecentVideos onOpen={(target) => void openVideo(target)} />
+          <RecentVideos onOpen={(target) => void openVideo(target)} atHome={atHome} />
         </div>
 
         <StarterVideos onOpen={(target) => void openVideo(target)} />
