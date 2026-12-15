@@ -58,7 +58,10 @@ test('@live 打包后的 yt-dlp 真能抓到字幕并入库', async ({ window, u
 
   expect(stored.video.video_id).toBe('UF8uR6Z6KLc')
   expect(stored.video.caption_source).toBe('auto')
-  expect(stored.video.segment_sig).toBe(`${SEG_RULE_VERSION}:500:16:9000`)
+  // 断句签名 = 规则版本 + 停顿毫秒数（shared/shadow-config.ts 的 shadowSignature）。
+  // 这里原来写的是更早的格式 `:500:16:9000`，至少从 2.1.0 起就和代码对不上（BACKLOG #96）。
+  // 写法和单测 captions-service.test.ts 一致：500 是默认的停顿毫秒数。
+  expect(stored.video.segment_sig).toBe(`${SEG_RULE_VERSION}:500`)
   expect(stored.cues).toBeGreaterThan(100)
 
   await shoot(window, 'packaged-live-captions')
