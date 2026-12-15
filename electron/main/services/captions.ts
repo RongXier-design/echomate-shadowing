@@ -95,6 +95,44 @@ export function parsePrintedFields(stdout: string): PrintedFields {
   return out
 }
 
+/**
+ * 没有人工英文字幕时，从 yt-dlp 视频信息的 `automatic_captions` 里挑**原版**英文自动字幕。
+ * 返回给 `--sub-langs` 用的名字；没有能用的就是 null（BACKLOG #94，2026-12-15）。
+ *
+ * yt-dlp 给自动字幕起名的规矩（读的是它 `youtube/_video.py` 的源码）：
+ *   · 每条自动识别出来的字幕（视频原声一条，**每种配音再各一条**）都会额外起一个
+ *     `<语言>-orig` 的名字，指的就是它自己、不经翻译。
+ *   · 同时每条都会被「翻译成」一百多种语言，翻译版用不带 -orig 的名字。
+ *     于是 `en` 底下混着：英文原版 + 「乌克兰语配音字幕 → 英文」+「日语 → 英文」……
+ *     yt-dlp 挑哪条全看顺序。翻译版的链接带 `tlang=`，2026-12-15 实测 YouTube 对它回 429。
+ *
+ * 挑法，按顺序：
+ *   1. `en-orig`：英文原版，最常见。
+ *   2. `en-XX-orig`（如 `en-GB-orig`）：原声被识别成某个地区的英语时的名字。
+ *   3. `en`，但**只在里面一条翻译版都没有时**：原版字幕不可翻译时
+ *      yt-dlp 不起 -orig 名，只有 `en`，那时 `en` 就是原版。
+ * 其余一律不要：翻译出来的字幕和视频里说的话对不上，本来也没法跟读。
+ */
+export function pickAutoCaptionLang(automaticCaptions: unknown): string | null {
+  if (!automaticCaptions || typeof automaticCaptions !== 'object') return null
+  const caps = automaticCaptions as Record<string, unknown>
+  const nonEmpty = (k: string): boolean => Array.isArray(caps[k]) && (caps[k] as unknown[]).length > 0
+
+  if (nonEmpty('en-orig')) return 'en-orig'
+  const regional = Object.keys(caps).find((k) => /^en-[A-Za-z]+-orig$/.test(k) && nonEmpty(k))
+  if (regional) return regional
+  if (
+    nonEmpty('en') &&
+    (caps.en as unknown[]).every((f) => {
+      const url = (f as { url?: unknown } | null)?.url
+      return typeof url === 'string' && !/[?&]tlang=/.test(url)
+    })
+  ) {
+    return 'en'
+  }
+  return null
+}
+
 /** 至少有一条 cue 带了多个词的时间点，才算真有词级时间 */
 export function hasWordTimings(cues: Cue[]): boolean {
   return cues.some((c) => (c.words?.length ?? 0) > 1)

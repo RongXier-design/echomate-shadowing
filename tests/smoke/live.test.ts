@@ -20,6 +20,10 @@ const SMOKE = process.env.SMOKE === '1'
 
 /** 一个长期存在、带英文自动字幕的公开视频 */
 const SAMPLE_URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
+/** 只有自动字幕、带二十多种语言配音的视频（BACKLOG #94 当时失败的那个） */
+const DUBBED_URL = 'https://www.youtube.com/watch?v=t_uItN2QMq8'
+/** 有人工英文字幕的 TED 演讲（和 e2e 的 captions-live.spec.ts 用的是同一个） */
+const MANUAL_URL = 'https://www.youtube.com/watch?v=8S0FDjFBj8o'
 
 async function reachable(url: string, timeoutMs = 8000): Promise<boolean> {
   const ac = new AbortController()
@@ -77,6 +81,31 @@ describe.skipIf(!SMOKE)('L4 联网冒烟', () => {
     } finally {
       db.close()
     }
+  })
+
+  /**
+   * BACKLOG #94（2026-12-15）：带多语言配音的视频，yt-dlp 的自动字幕 "en" 底下
+   * 混着「各配音字幕 → 机器翻译成英文」的版本，旧写法挑中的是乌克兰语翻译版，YouTube 回 429。
+   * 这个视频就是当时失败的那个。
+   *
+   * 词级时间是分辨原版和翻译版的硬证据：原版自动识别带每个词的时间，翻译出来的没有。
+   */
+  it('带多语言配音的视频：拿到的是原版英文自动字幕，不是翻译版', async () => {
+    const result = await new YtDlpCaptionsSource().fetch(DUBBED_URL)
+
+    expect(result.video.videoId).toBe('t_uItN2QMq8')
+    expect(result.source).toBe('auto')
+    expect(result.cues.length).toBeGreaterThan(100)
+    expect(result.hasWordTimings, '没有词级时间，多半拿成了翻译版').toBe(true)
+    expect(result.cues.map((c) => c.text).join(' ')).toMatch(/new york|winter/i)
+  })
+
+  it('有人工字幕的视频：来源是人工字幕', async () => {
+    const result = await new YtDlpCaptionsSource().fetch(MANUAL_URL)
+
+    expect(result.video.videoId).toBe('8S0FDjFBj8o')
+    expect(result.source).toBe('manual')
+    expect(result.cues.length).toBeGreaterThan(50)
   })
 
   it('不存在的视频返回结构化错误，而不是崩溃', async () => {

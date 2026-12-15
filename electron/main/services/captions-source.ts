@@ -13,12 +13,21 @@ import {
   hasWordTimings,
   parseJson3,
   parsePrintedFields,
+  pickAutoCaptionLang,
   PRINT_TEMPLATES,
 } from './captions'
 import { assertNetworkAllowed } from './no-network'
 import { createYtDlpProvisioner, type YtDlpProvisioner } from './ytdlp-provision'
 
 const execFileAsync = promisify(execFile)
+
+/** 两步共用：字幕存成 <id>.<语言>.json3，视频信息存成 <id>.info.json */
+const OUTPUT_TEMPLATE = '%(id)s.%(ext)s'
+
+/** 临时目录里第一个以 `suffix` 结尾的文件名（目录是每次抓取新建的，里面只有这次的东西） */
+async function findFile(dir: string, suffix: string): Promise<string | undefined> {
+  return (await readdir(dir)).find((f) => f.endsWith(suffix))
+}
 
 export interface CaptionsSource {
   fetch(url: string): Promise<CaptionsResult>
@@ -68,15 +77,72 @@ export class YtDlpCaptionsSource implements CaptionsSource {
     // 先确保有 yt-dlp 可用。已经在位时它一个请求都不发（§4.3）
     const bin = await this.provisioner.ensure()
 
+    /*
+      抓字幕分两步（BACKLOG #94，2026-12-15）。
+
+      以前是一次 `--write-subs --write-auto-subs --sub-langs en`，没有人工字幕时
+      交给 yt-dlp 去挑自动字幕的 "en"。带多语言配音的视频，
+      每种配音各有一条自动字幕，yt-dlp 把它们**各自翻译成英文**的版本
+      和真正的英文原版**混在同一个 "en" 名下**，挑中哪条全看排列顺序。
+      2026-12-15 实测挑中的是「乌克兰语配音的字幕 → 机器翻译成英文」，
+      YouTube 对翻译字幕的请求回 429，于是应用说「YouTube 限制了你的网络」——
+      换网络、隔天都没用。yt-dlp 没有"只要原版"的开关
+      （`youtube:skip=translated_subs` 看源码只管人工字幕的翻译，对自动字幕不起作用）。
+
+      所以自动字幕改由我们自己挑，而且**只挑原版**（见 `pickAutoCaptionLang`）：
+        第一步：打开一次视频页，只要人工英文字幕；同时把视频信息存成文件。
+        第二步：只在没有人工字幕时才走。读第一步存的视频信息（不再打开视频页），
+               只下载我们挑中的那一条原版英文自动字幕。
+      每个视频仍然只打开一次视频页、只下载一份字幕。
+    */
     const dir = await mkdtemp(join(tmpdir(), 'shadow-caps-'))
     try {
-      const { stdout } = await this.run(url, dir, bin)
+      const { stdout } = await this.run(bin, dir, [
+        // ⚠️ --print 会隐含 --simulate，不加这个就只打印不写文件，
+        // 而且退出码仍是 0 —— 排查起来非常费时间。
+        '--no-simulate',
+        '--skip-download',
+        // 从播放列表里复制出来的链接常带 &list=，不加这个可能连着抓一整个列表
+        '--no-playlist',
+        // 第一步**只要人工字幕**。不能再带 --write-auto-subs：没有人工字幕时
+        // yt-dlp 会自己去拿自动字幕的 "en"，那正是可能挑中翻译版的地方。
+        '--write-subs',
+        // ⚠️ 必须写 "en"。写 "en.*" 时 yt-dlp 会静默不产出文件。
+        '--sub-langs', 'en',
+        '--sub-format', 'json3', // 只有 json3 可能带词级时间
+        // 视频信息存成 <id>.info.json，第二步要从里面挑自动字幕、并直接拿它去下载
+        '--write-info-json',
+        ...PRINT_TEMPLATES.flatMap((t) => ['--print', t]),
+        '-o', OUTPUT_TEMPLATE,
+        url,
+      ])
       const fields = parsePrintedFields(stdout)
 
-      const file = (await readdir(dir)).find((f) => f.endsWith('.json3'))
+      let file = await findFile(dir, '.json3')
+      // 第一步只要了人工字幕，所以第一步就有文件 = 人工字幕
+      const source = file ? 'manual' : 'auto'
+
       if (!file) {
-        // 人工和自动都要了还是没有文件 —— 这个视频就是没字幕
-        throw new CaptionsError('NO_CAPTIONS', '该视频无可用字幕')
+        const picked = await this.pickAutoLang(dir)
+        if (!picked) {
+          // 没有人工英文字幕，也没有原版英文自动字幕（比如视频说的不是英语）。
+          // 翻译成英文的那些**不要**：和视频里说的话对不上，本来也没法跟读。
+          throw new CaptionsError('NO_CAPTIONS', '该视频无可用字幕')
+        }
+        await this.run(bin, dir, [
+          // 用第一步存下的视频信息，不再打开视频页。
+          // ⚠️ 这一步下载失败时，yt-dlp 自己会回头用视频链接重新抓一遍再试（它的
+          // `download_with_info_file` 就是这么写的），所以失败时请求会比成功时多。
+          '--load-info-json', picked.infoFile,
+          '--skip-download',
+          '--write-auto-subs',
+          // 挑中的是确切的名字（如 "en-orig"），不是 "en.*" 那种匹配
+          '--sub-langs', picked.lang,
+          '--sub-format', 'json3',
+          '-o', OUTPUT_TEMPLATE,
+        ])
+        file = await findFile(dir, '.json3')
+        if (!file) throw new CaptionsError('NO_CAPTIONS', '该视频无可用字幕')
       }
 
       const cues = parseJson3(await readFile(join(dir, file), 'utf8'))
@@ -84,9 +150,6 @@ export class YtDlpCaptionsSource implements CaptionsSource {
         throw new CaptionsError('NO_CAPTIONS', '该视频无可用字幕')
       }
 
-      // manualExt 是 subtitles.en.0.ext：有人工字幕时才有值。
-      // 两个 --write 开关都开时 yt-dlp 优先人工字幕，所以这个字段就等于实际来源。
-      const source = fields.manualExt ? 'manual' : 'auto'
       const duration = Number(fields.duration)
 
       return {
@@ -108,27 +171,33 @@ export class YtDlpCaptionsSource implements CaptionsSource {
     }
   }
 
-  private async run(url: string, dir: string, bin: string): Promise<{ stdout: string }> {
+  /**
+   * 第一步存下的视频信息里，挑一条能用的自动字幕。没有就是 null。
+   *
+   * 视频信息文件可能很大：带多语言配音的视频，每条自动字幕 × 一百多种翻译语言
+   * × 7 种格式，每条一个长链接。只读一次、只取 `automatic_captions`。
+   */
+  private async pickAutoLang(dir: string): Promise<{ infoFile: string; lang: string } | null> {
+    const infoFile = await findFile(dir, '.info.json')
+    // 第一步成功退出却没写视频信息，不像是会发生的事；真发生了也没法挑，当没有字幕
+    if (!infoFile) return null
+    let info: unknown
+    try {
+      info = JSON.parse(await readFile(join(dir, infoFile), 'utf8'))
+    } catch {
+      throw new CaptionsError('UNKNOWN', '抓取字幕失败：读不懂 yt-dlp 存下的视频信息')
+    }
+    const lang = pickAutoCaptionLang(
+      (info as { automatic_captions?: unknown } | null)?.automatic_captions,
+    )
+    return lang ? { infoFile, lang } : null
+  }
+
+  private async run(bin: string, dir: string, args: string[]): Promise<{ stdout: string }> {
     try {
       const { stdout } = await execFileAsync(
         bin,
-        [
-          '--socket-timeout', '30',
-          // ⚠️ --print 会隐含 --simulate，不加这个就只打印不写文件，
-          // 而且退出码仍是 0 —— 排查起来非常费时间。
-          '--no-simulate',
-          '--skip-download',
-          // 从播放列表里复制出来的链接常带 &list=，不加这个可能连着抓一整个列表
-          '--no-playlist',
-          '--write-subs', // 人工字幕优先
-          '--write-auto-subs', // 没有人工字幕时回退 ASR
-          // ⚠️ 必须写 "en"。写 "en.*" 时 yt-dlp 会静默不产出文件。
-          '--sub-langs', 'en',
-          '--sub-format', 'json3', // 只有 json3 可能带词级时间
-          ...PRINT_TEMPLATES.flatMap((t) => ['--print', t]),
-          '-o', '%(id)s.%(ext)s',
-          url,
-        ],
+        ['--socket-timeout', '30', ...args],
         { cwd: dir, timeout: 120_000, maxBuffer: 8 * 1024 * 1024 },
       )
       return { stdout: stdout.trim() }

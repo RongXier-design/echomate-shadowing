@@ -6,6 +6,7 @@ import {
   hasWordTimings,
   parseJson3,
   parsePrintedFields,
+  pickAutoCaptionLang,
 } from '../../electron/main/services/captions'
 
 /**
@@ -117,6 +118,57 @@ describe('parsePrintedFields', () => {
   it('完全没有可识别字段时返回空对象而不是崩溃', () => {
     expect(parsePrintedFields('')).toEqual({})
     expect(parsePrintedFields('[youtube] nothing useful')).toEqual({})
+  })
+})
+
+/**
+ * 没有人工字幕时挑哪条自动字幕（BACKLOG #94）。
+ * 链接的样子照 2026-12-15 真实那次（t_uItN2QMq8，带多语言配音）缩写：
+ * 原版不带 tlang，翻译版带 `tlang=en`，`en` 底下两种混在一起。
+ */
+describe('pickAutoCaptionLang', () => {
+  const orig = (lang: string) => ({ ext: 'json3', url: `https://www.youtube.com/api/timedtext?v=x&lang=${lang}&fmt=json3` })
+  const translated = (from: string) => ({
+    ext: 'json3',
+    url: `https://www.youtube.com/api/timedtext?v=x&lang=${from}&tlang=en&fmt=json3`,
+  })
+
+  it('带多语言配音：en 底下混着翻译版时，挑 en-orig', () => {
+    expect(
+      pickAutoCaptionLang({
+        en: [translated('uk'), orig('en'), translated('ja')],
+        'en-orig': [orig('en')],
+        'uk-orig': [orig('uk')],
+        uk: [orig('uk')],
+      }),
+    ).toBe('en-orig')
+  })
+
+  it('原声被识别成地区英语时，挑 en-XX-orig', () => {
+    expect(pickAutoCaptionLang({ en: [translated('en-GB')], 'en-GB-orig': [orig('en-GB')] })).toBe(
+      'en-GB-orig',
+    )
+  })
+
+  it('没有 -orig 名、但 en 里一条翻译版都没有时，en 就是原版', () => {
+    expect(pickAutoCaptionLang({ en: [orig('en'), orig('en')] })).toBe('en')
+  })
+
+  it('英文只有翻译版（视频说的不是英语）：一条都不挑', () => {
+    expect(pickAutoCaptionLang({ en: [translated('uk')], 'uk-orig': [orig('uk')] })).toBeNull()
+  })
+
+  it('en 里只要混着一条翻译版就不挑 en —— yt-dlp 挑中哪条全看顺序', () => {
+    expect(pickAutoCaptionLang({ en: [orig('en'), translated('uk')] })).toBeNull()
+  })
+
+  it('空的、坏的输入不崩，当没有', () => {
+    expect(pickAutoCaptionLang(undefined)).toBeNull()
+    expect(pickAutoCaptionLang(null)).toBeNull()
+    expect(pickAutoCaptionLang('x')).toBeNull()
+    expect(pickAutoCaptionLang({})).toBeNull()
+    expect(pickAutoCaptionLang({ 'en-orig': [] })).toBeNull()
+    expect(pickAutoCaptionLang({ en: [{ ext: 'json3' }] })).toBeNull()
   })
 })
 
