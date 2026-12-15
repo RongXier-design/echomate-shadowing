@@ -8,6 +8,38 @@
 > Everything stays on your Mac: no account, no server; AI features use your own API key (BYOK).
 > Apple silicon Macs only. The interface is in Chinese.
 
+<details>
+<summary><b>English quick start</b>: requirements, install, first launch (click to expand)</summary>
+
+**Requirements**
+- A Mac with Apple silicon (M1 or later). Intel Macs are not supported. Developed and tested on macOS 26; earlier versions are untested.
+- The interface is in Chinese.
+- Internet access the first time you load a video, and a network that can reach YouTube.
+
+**Install**
+1. Download `Rami-<version>-arm64.dmg` from the [latest release](https://github.com/RongXier-design/rami-repeat-after-me/releases/latest). The release page lists its sha256 (`shasum -a 256 <file>` to check).
+2. Open the dmg, drag **Rami** into Applications, then eject the dmg.
+3. Open Rami from Applications.
+
+**If macOS blocks it**: Rami is not signed with an Apple Developer ID (it is ad-hoc signed), so macOS may refuse to open it the first time. Go to **System Settings → Privacy & Security**, find the message about Rami and click **Open Anyway**, then confirm with your login password. You may need to do this again after updating to a new version.
+As a last resort, if macOS says the app "is damaged", run `xattr -dr com.apple.quarantine /Applications/Rami.app` in Terminal and open it again. Only do this for apps from sources you trust.
+
+**Keychain prompt**: if macOS asks about `youtube-shadow-reading Safe Storage`, enter your login password and click **Always Allow** (it may ask a few times). Rami uses it to encrypt your API key; if you deny it, only the AI features stop working.
+
+**First video**: Rami downloads [yt-dlp](https://github.com/yt-dlp/yt-dlp) (about 37 MB) from its GitHub releases to fetch captions. Videos you have loaded before keep working offline.
+
+**API key (optional)**: everything except AI word explanations and punctuation for auto-generated captions works without one. In Settings, use any OpenAI-compatible provider (presets for OpenAI, DeepSeek, Qwen and Kimi) or Anthropic. Your provider bills you directly; with `gpt-4o` one explanation cost about US$0.01 in the author's tests (November 2026).
+
+**Keys while shadowing**: Space continue · Enter record / stop · ← → previous / next · ↓ repeat · O original, then yours · M hide captions.
+
+**Good to know**
+- Your data stays in `~/Library/Application Support/youtube-shadow-reading/` on your Mac.
+- Members-only, age-restricted and sign-in-only videos may not have captions Rami can fetch.
+- If new videos suddenly fail to load captions, quit Rami, delete `~/Library/Application Support/youtube-shadow-reading/bin/yt-dlp` (only that file) and open Rami again; it downloads the latest yt-dlp.
+- Rami is not affiliated with YouTube, Google, OpenAI, Anthropic or any AI provider. MIT licensed.
+
+</details>
+
 **Rami: Repeat after me**（简称 Rami）是一个用 YouTube 视频练英语「影子跟读」（shadowing）的 macOS 桌面应用：
 贴一个视频链接，它把字幕切成一句一句的「跟读单元」，播完一句就停下来等你跟读；
 遇到不认识的词，点一下就能查离线词典，想深入了解再请 AI 讲解；收藏的词进生词本，按间隔重复复习。
@@ -58,7 +90,7 @@
 
 ## 安装
 
-1. 到本仓库的 **Releases** 页面下载 `Rami-<版本号>-arm64.dmg`（页面上写着它的 sha256，可以用 `shasum -a 256 <文件>` 核对）。2.1.0 及更早的版本还叫 EchoMate，文件名是 `EchoMate-<版本号>-arm64.dmg`。
+1. 到 **[Releases 最新版](https://github.com/RongXier-design/rami-repeat-after-me/releases/latest)** 页面下载 `Rami-<版本号>-arm64.dmg`（页面上写着它的 sha256，可以用 `shasum -a 256 <文件>` 核对）。2.1.0 及更早的版本还叫 EchoMate，文件名是 `EchoMate-<版本号>-arm64.dmg`。
 2. 打开 dmg，把 **Rami** 拖进「应用程序」。
 3. 打开 Rami。
 
@@ -73,7 +105,7 @@ Rami 没有 Apple 开发者证书（是 ad-hoc 签名），所以第一次打开
 
 1. 打开 **「系统设置 → 隐私与安全性」**，往下找到关于 Rami 的那一条，点 **「仍要打开」**，再输入登录密码确认。
 2. 旧版 macOS 上也可以：在「应用程序」里**右键点 Rami →「打开」**，在弹出的对话框里再点「打开」。
-3. 如果提示 **「Rami 已损坏，无法打开」**（**待确认会不会出现**）：最后的办法是打开「终端」，运行下面这条命令，再重新打开 Rami。
+3. 少数情况下可能提示 **「Rami 已损坏，无法打开」**：这时最后的办法是打开「终端」，运行下面这条命令，再重新打开 Rami。
    **只对你信任来源的 App 这样做**——它会去掉系统给下载文件加的「来自互联网」标记，让系统不再拦它。
 
    ```zsh
@@ -167,7 +199,7 @@ npm run shots        # 把每个画面截成图，默认窗口和最小窗口各
 
 | 跑法 | 命令 | 什么时候用 | 大约多久 |
 |---|---|---|---|
-| 冒烟 | `npm run e2e:smoke` | 每次小改动之后先跑它。34 条，每个页面和主流程各一两条 | 约 30 秒 |
+| 冒烟 | `npm run e2e:smoke` | 每次小改动之后先跑它。35 条，每个页面和主流程各一两条 | 约 30 秒 |
 | 分组 | `npm run e2e:play` 等 | 改了哪一块就跑哪一组（见下） | 1 到 3 分钟：data 约 50 秒、onboard 约 1 分钟、lookup 约 1.5 分钟、shell 约 2.5 分钟、play 约 2.5 分钟 |
 | 完整 | `npm run e2e` | 提 PR 前、合并分支后；改了 `src/store/player.ts`、`tests/e2e/fixtures.ts`、全局样式 `src/index.css` 或顶栏时 | 约 6 分钟（另加构建） |
 
