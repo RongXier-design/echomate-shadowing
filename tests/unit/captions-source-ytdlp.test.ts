@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -140,5 +140,125 @@ describe('缓存命中不碰 provisioner（§4.6 的前提）', () => {
     const second = await fetchCaptionsCached(db, source, URL, { now: 2 })
     expect(second).toMatchObject({ ok: true, cached: true })
     expect(ensureSpy).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
+ * 抓字幕的两步（BACKLOG #94，2026-12-15）。
+ *
+ * 用一个**真的小脚本**冒充 yt-dlp（用跑测试的这个 node 执行），它照真 yt-dlp 的行为：
+ *   · 第一步带 `--write-subs` 时，有人工字幕就写 `<id>.en.json3`；总是写 `<id>.info.json`。
+ *   · 谁要是在第一步带了 `--write-auto-subs`，它就照 2026-12-15 真实那次回
+ *     `HTTP Error 429`——那正是旧写法交给 yt-dlp 挑 "en"、挑中翻译版的结果。
+ *   · 第二步（`--load-info-json`）只按 `--sub-langs` 写那一条，并且不该再收到视频链接。
+ * 每次被调用都把参数记一行，用例按记录断言"跑了几步、每步要了什么"。
+ */
+describe('抓字幕：先人工字幕，没有才拿原版英文自动字幕', () => {
+  const FIXTURE = join(import.meta.dirname, '../fixtures/stanford-en.json3')
+  const ID = 'UF8uR6Z6KLc'
+
+  const orig = (lang: string) => ({ ext: 'json3', url: `https://www.youtube.com/api/timedtext?v=${ID}&lang=${lang}&fmt=json3` })
+  const translated = (from: string) => ({
+    ext: 'json3',
+    url: `https://www.youtube.com/api/timedtext?v=${ID}&lang=${from}&tlang=en&fmt=json3`,
+  })
+
+  function fakeYtDlp(scenario: { manual: boolean; auto: Record<string, unknown> }): {
+    bin: string
+    calls: () => string[][]
+  } {
+    const log = join(dir, 'calls.log')
+    const scenarioFile = join(dir, 'scenario.json')
+    writeFileSync(scenarioFile, JSON.stringify(scenario))
+    const bin = join(dir, 'fake-yt-dlp')
+    writeFileSync(
+      bin,
+      `#!${process.execPath}
+const fs = require('fs')
+const args = process.argv.slice(2)
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n')
+const scenario = JSON.parse(fs.readFileSync(${JSON.stringify(scenarioFile)}, 'utf8'))
+const val = (flag) => args[args.indexOf(flag) + 1]
+const id = ${JSON.stringify(ID)}
+if (args.includes('--load-info-json')) {
+  const info = JSON.parse(fs.readFileSync(val('--load-info-json'), 'utf8'))
+  const lang = val('--sub-langs')
+  if (info.automatic_captions[lang]) fs.copyFileSync(${JSON.stringify(FIXTURE)}, id + '.' + lang + '.json3')
+  process.exit(0)
+}
+if (args.includes('--write-auto-subs') && !scenario.manual) {
+  process.stderr.write("ERROR: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests\\n")
+  process.exit(1)
+}
+console.log('shadow.id=' + id)
+console.log('shadow.title=Fake title')
+console.log('shadow.duration=904')
+console.log('shadow.manualExt=' + (scenario.manual ? 'json3' : 'NA'))
+if (scenario.manual && args.includes('--write-subs')) fs.copyFileSync(${JSON.stringify(FIXTURE)}, id + '.en.json3')
+fs.writeFileSync(id + '.info.json', JSON.stringify({ id, automatic_captions: scenario.auto }))
+`,
+    )
+    chmodSync(bin, 0o755)
+    return {
+      bin,
+      calls: () =>
+        readFileSync(log, 'utf8')
+          .trim()
+          .split('\n')
+          .map((l) => JSON.parse(l) as string[]),
+    }
+  }
+
+  /** 带多语言配音的视频：`en` 底下混着「乌克兰语 → 英文」的翻译版，照真实那次排在前面 */
+  const DUBBED = {
+    en: [translated('uk'), orig('en')],
+    'en-orig': [orig('en')],
+    uk: [orig('uk')],
+    'uk-orig': [orig('uk')],
+  }
+
+  it('有人工英文字幕：只跑一步，来源是人工字幕，没去碰自动字幕', async () => {
+    const { bin, calls } = fakeYtDlp({ manual: true, auto: DUBBED })
+    const { prov } = fakeProvisioner(async () => bin)
+    const r = await new YtDlpCaptionsSource({}, prov).fetch(URL)
+
+    expect(r.source).toBe('manual')
+    expect(r.cues.length).toBeGreaterThan(0)
+    expect(r.video).toMatchObject({ videoId: ID, title: 'Fake title', durationMs: 904_000 })
+    expect(calls()).toHaveLength(1)
+    expect(calls()[0]).toContain('--write-subs')
+    expect(calls()[0]).not.toContain('--write-auto-subs')
+  })
+
+  it('带多语言配音、没有人工字幕：第二步只下载 en-orig，而且不再打开视频页', async () => {
+    const { bin, calls } = fakeYtDlp({ manual: false, auto: DUBBED })
+    const { prov } = fakeProvisioner(async () => bin)
+    const r = await new YtDlpCaptionsSource({}, prov).fetch(URL)
+
+    expect(r.source).toBe('auto')
+    expect(r.cues.length).toBeGreaterThan(0)
+    expect(r.video.title).toBe('Fake title')
+
+    const [first, second] = calls()
+    expect(calls()).toHaveLength(2)
+    expect(first).not.toContain('--write-auto-subs')
+    expect(second).toContain('--load-info-json')
+    expect(second).toContain('--write-auto-subs')
+    expect(second[second.indexOf('--sub-langs') + 1]).toBe('en-orig')
+    // 第二步只用存下的视频信息，不该再收到视频链接（那等于再打开一次视频页）
+    expect(second.some((a) => a.includes('youtube.com'))).toBe(false)
+  })
+
+  it('英文只有翻译版（视频说的不是英语）：报「该视频无可用字幕」，不跑第二步', async () => {
+    const { bin, calls } = fakeYtDlp({
+      manual: false,
+      auto: { en: [translated('uk')], uk: [orig('uk')], 'uk-orig': [orig('uk')] },
+    })
+    const { prov } = fakeProvisioner(async () => bin)
+
+    await expect(new YtDlpCaptionsSource({}, prov).fetch(URL)).rejects.toMatchObject({
+      code: 'NO_CAPTIONS',
+    })
+    expect(calls()).toHaveLength(1)
   })
 })
