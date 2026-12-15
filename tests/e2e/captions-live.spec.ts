@@ -1,5 +1,13 @@
 import { existsSync } from 'node:fs'
-import { expect, readDb, shoot, test, fillUrl } from './fixtures'
+import {
+  closeTranscriptInfo,
+  expect,
+  fillUrl,
+  openTranscriptInfo,
+  readDb,
+  shoot,
+  test,
+} from './fixtures'
 
 /**
  * @live —— 真实 yt-dlp 抓字幕。默认 verify 不跑，用 npm run e2e:live。
@@ -28,8 +36,11 @@ test('@live 真实抓到自动字幕并入库', async ({ window, userDataDir }) 
   const sentences = await window.getByTestId('sentence').count()
   expect(sentences).toBeGreaterThan(50)
 
+  // v2.2 起字幕来源、词级时间收进了「更多…」浮层，先点开再验（同 captions.spec.ts）
+  await openTranscriptInfo(window)
   await expect(window.getByTestId('caption-source')).toHaveText('自动字幕 (ASR)')
   await expect(window.getByTestId('word-timings')).toHaveText('每个词一个时间')
+  await closeTranscriptInfo(window)
 
   // 真的抓到了这段演讲的内容
   await expect(window.getByTestId('transcript-body')).toContainText(/thank you|honored|stanford/i)
@@ -56,7 +67,8 @@ test('@live 真实抓到自动字幕并入库', async ({ window, userDataDir }) 
   const shot = await shoot(window, 'captions-live')
   expect(existsSync(shot)).toBe(true)
 
-  // 再点一次应该走本地库，秒回
+  // 再加载一次应该走本地库，秒回。v2.2 起加载按钮在首屏，要先回首屏重新贴链接（同 captions.spec.ts）
+  await fillUrl(window, AUTO_ONLY)
   await window.getByTestId('load-button').click()
   await expect(
     window.getByTestId('transcript'),
@@ -73,6 +85,7 @@ test('@live 有人工字幕时优先用人工字幕', async ({ window }) => {
     .locator('[data-testid="transcript"][data-status="ready"]')
     .waitFor({ timeout: 120_000 })
 
+  await openTranscriptInfo(window)
   await expect(window.getByTestId('caption-source')).toHaveText('人工字幕')
   // 实测：人工字幕只有整句时间。这条断言就是用来盯住这个事实的——
   // 哪天 YouTube 给人工字幕也加上词级时间，它会红，那是好消息。

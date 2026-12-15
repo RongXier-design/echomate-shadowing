@@ -1,6 +1,14 @@
 import { SEG_RULE_VERSION } from '@shared/shadow-config'
 import { resolveApiKey, resolveLlmSettings } from '../../electron/main/services/llm/config'
-import { expect, readDb, selectFirstWord, shoot, test } from './fixtures'
+import {
+  closeTranscriptInfo,
+  expect,
+  openTranscriptInfo,
+  readDb,
+  selectFirstWord,
+  shoot,
+  test,
+} from './fixtures'
 
 /**
  * @live —— 打包后的应用 + 真实外部依赖（yt-dlp / 词典 / LLM）。
@@ -33,7 +41,10 @@ test('@live 打包后的 yt-dlp 真能抓到字幕并入库', async ({ window, u
   const sentences = await window.getByTestId('sentence').count()
   expect(sentences).toBeGreaterThan(50)
 
+  // v2.2 起字幕来源收进了「更多…」浮层，先点开再验，验完收起，免得挡住后面的截图
+  await openTranscriptInfo(window)
   await expect(window.getByTestId('caption-source')).toHaveText('自动字幕 (ASR)')
+  await closeTranscriptInfo(window)
   await expect(window.getByTestId('transcript-body')).toContainText(/thank you|honored|stanford/i)
 
   const stored = readDb(userDataDir, (db) => ({
